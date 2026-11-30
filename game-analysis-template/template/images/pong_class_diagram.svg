@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" width="1120" height="760">
+  <defs>
+    <style>
+      .title { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 24px; font-weight: bold; fill: #1a202c; }
+      .subtitle { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; font-size: 13px; fill: #4a5568; }
+      .cls-header { font-family: 'Consolas', 'Malgun Gothic', sans-serif; font-size: 14px; font-weight: bold; fill: #ffffff; }
+      .cls-sub { font-family: 'Malgun Gothic', sans-serif; font-size: 11px; fill: #e2e8f0; }
+      .member { font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; fill: #1a202c; }
+      .rel-label { font-family: 'Consolas', sans-serif; font-size: 11px; fill: #4a5568; font-style: italic; }
+      .box { fill: #ffffff; stroke: #2b6cb0; stroke-width: 1.8; rx: 4; ry: 4; }
+      .header-bg { fill: #2b6cb0; }
+      .divider { stroke: #cbd5e0; stroke-width: 1.2; }
+      .line-solid { stroke: #2d3748; stroke-width: 1.6; fill: none; }
+      .line-dash { stroke: #4a5568; stroke-width: 1.5; stroke-dasharray: 5,4; fill: none; }
+    </style>
+
+    <!-- Grid Pattern -->
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#edf2f7" stroke-width="1"/>
+    </pattern>
+
+    <!-- Open Arrowhead -->
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#2d3748" stroke-width="1.6"/>
+    </marker>
+
+    <!-- Dashed Arrowhead -->
+    <marker id="dash-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#4a5568" stroke-width="1.5"/>
+    </marker>
+
+    <!-- Filled Diamond (Composition) -->
+    <marker id="diamond" viewBox="0 0 14 10" refX="0" refY="5" markerWidth="10" markerHeight="8" orient="auto">
+      <path d="M 0 5 L 7 1 L 14 5 L 7 9 Z" fill="#2d3748"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="760" fill="#f8fafc"/>
+  <rect width="1120" height="760" fill="url(#grid)"/>
+
+  <!-- Title -->
+  <text x="560" y="42" text-anchor="middle" class="title">C# 콘솔 퐁(Pong) 게임 클래스 다이어그램 (UML)</text>
+  <text x="560" y="64" text-anchor="middle" class="subtitle">객체지향 구조 설계: 진입점(Program), 게임 매니저(PongGame), 엔티티(Ball, Paddle), 출력(Renderer)</text>
+
+  <!-- ==================== 1. Program ==================== -->
+  <g transform="translate(450, 88)">
+    <rect width="220" height="86" class="box"/>
+    <path d="M 4 0 H 216 A 4 4 0 0 1 220 4 V 30 H 0 V 4 A 4 4 0 0 1 4 0 Z" class="header-bg"/>
+    <text x="110" y="20" text-anchor="middle" class="cls-header">Program</text>
+    <line x1="0" y1="52" x2="220" y2="52" class="divider"/>
+    <text x="12" y="45" class="member" fill="#718096">(필드 없음)</text>
+    <text x="12" y="72" class="member">+ Main() : void</text>
+  </g>
+
+  <!-- Arrow: Program -> PongGame -->
+  <line x1="560" y1="174" x2="560" y2="212" class="line-dash" marker-end="url(#dash-arrow)"/>
+  <text x="570" y="198" class="rel-label">«creates &amp; runs»</text>
+
+  <!-- ==================== 2. PongGame ==================== -->
+  <g transform="translate(410, 214)">
+    <rect width="300" height="238" class="box"/>
+    <path d="M 4 0 H 296 A 4 4 0 0 1 300 4 V 34 H 0 V 4 A 4 4 0 0 1 4 0 Z" class="header-bg"/>
+    <text x="150" y="16" text-anchor="middle" class="cls-header">PongGame</text>
+    <text x="150" y="29" text-anchor="middle" class="cls-sub">게임 루프 및 충돌 물리 매니저</text>
+
+    <!-- Fields -->
+    <text x="14" y="52" class="member">- _width : int = 60</text>
+    <text x="14" y="68" class="member">- _height : int = 20</text>
+    <text x="14" y="84" class="member">- _ball : Ball</text>
+    <text x="14" y="100" class="member">- _p1 : Paddle</text>
+    <text x="14" y="116" class="member">- _p2 : Paddle</text>
+    <text x="14" y="132" class="member">- _renderer : Renderer</text>
+    <text x="14" y="148" class="member">- _score1 : int</text>
+    <text x="14" y="164" class="member">- _score2 : int</text>
+    <text x="14" y="180" class="member">- _isRunning : bool</text>
+
+    <line x1="0" y1="188" x2="300" y2="188" class="divider"/>
+
+    <!-- Methods -->
+    <text x="14" y="205" class="member">+ PongGame()</text>
+    <text x="14" y="220" class="member">+ Run() : void</text>
+    <text x="14" y="233" class="member">- HandleInput() / UpdatePhysics()</text>
+  </g>
+
+  <!-- Composition Lines from PongGame to Ball, Paddle, Renderer -->
+  <!-- To Ball (Left) -->
+  <polyline points="410,330 185,330 185,498" class="line-solid" marker-start="url(#diamond)" marker-end="url(#arrow)"/>
+  <text x="295" y="322" text-anchor="middle" class="rel-label">1 (owns)</text>
+
+  <!-- To Paddle (Center) -->
+  <line x1="560" y1="452" x2="560" y2="498" class="line-solid" marker-start="url(#diamond)" marker-end="url(#arrow)"/>
+  <text x="582" y="480" class="rel-label">2 (p1, p2)</text>
+
+  <!-- To Renderer (Right) -->
+  <polyline points="710,330 935,330 935,498" class="line-solid" marker-start="url(#diamond)" marker-end="url(#arrow)"/>
+  <text x="825" y="322" text-anchor="middle" class="rel-label">1 (owns)</text>
+
+  <!-- ==================== 3. Ball ==================== -->
+  <g transform="translate(50, 500)">
+    <rect width="270" height="205" class="box"/>
+    <path d="M 4 0 H 266 A 4 4 0 0 1 270 4 V 34 H 0 V 4 A 4 4 0 0 1 4 0 Z" class="header-bg"/>
+    <text x="135" y="16" text-anchor="middle" class="cls-header">Ball</text>
+    <text x="135" y="29" text-anchor="middle" class="cls-sub">공의 좌표, 속도 및 이동 상태</text>
+
+    <text x="14" y="54" class="member">+ X : int { get; private set; }</text>
+    <text x="14" y="71" class="member">+ Y : int { get; private set; }</text>
+    <text x="14" y="88" class="member">+ Dx : int { get; private set; }</text>
+    <text x="14" y="105" class="member">+ Dy : int { get; private set; }</text>
+
+    <line x1="0" y1="114" x2="270" y2="114" class="divider"/>
+
+    <text x="14" y="132" class="member">+ Ball(startX : int, startY : int)</text>
+    <text x="14" y="149" class="member">+ Move() : void</text>
+    <text x="14" y="166" class="member">+ ReverseX() : void</text>
+    <text x="14" y="183" class="member">+ ReverseY() : void</text>
+    <text x="14" y="198" class="member">+ Reset(centerX, centerY) : void</text>
+  </g>
+
+  <!-- ==================== 4. Paddle ==================== -->
+  <g transform="translate(425, 500)">
+    <rect width="270" height="205" class="box"/>
+    <path d="M 4 0 H 266 A 4 4 0 0 1 270 4 V 34 H 0 V 4 A 4 4 0 0 1 4 0 Z" class="header-bg"/>
+    <text x="135" y="16" text-anchor="middle" class="cls-header">Paddle</text>
+    <text x="135" y="29" text-anchor="middle" class="cls-sub">플레이어 패들 위치 및 범위 판정</text>
+
+    <text x="14" y="54" class="member">+ X : int { get; }</text>
+    <text x="14" y="71" class="member">+ Y : int { get; private set; }</text>
+    <text x="14" y="88" class="member">+ Height : int { get; }</text>
+
+    <line x1="0" y1="114" x2="270" y2="114" class="divider"/>
+
+    <text x="14" y="132" class="member">+ Paddle(x, startY, height)</text>
+    <text x="14" y="149" class="member">+ MoveUp() : void</text>
+    <text x="14" y="166" class="member">+ MoveDown(boardHeight) : void</text>
+    <text x="14" y="183" class="member">+ ContainsY(y : int) : bool</text>
+  </g>
+
+  <!-- ==================== 5. Renderer ==================== -->
+  <g transform="translate(795, 500)">
+    <rect width="280" height="205" class="box"/>
+    <path d="M 4 0 H 276 A 4 4 0 0 1 280 4 V 34 H 0 V 4 A 4 4 0 0 1 4 0 Z" class="header-bg"/>
+    <text x="140" y="16" text-anchor="middle" class="cls-header">Renderer</text>
+    <text x="140" y="29" text-anchor="middle" class="cls-sub">콘솔 버퍼 조립 및 화면 출력</text>
+
+    <text x="14" y="54" class="member">- _width : int</text>
+    <text x="14" y="71" class="member">- _height : int</text>
+
+    <line x1="0" y1="114" x2="280" y2="114" class="divider"/>
+
+    <text x="14" y="132" class="member">+ Renderer(width : int, height : int)</text>
+    <text x="14" y="149" class="member">+ Draw(ball, p1, p2,</text>
+    <text x="14" y="166" class="member">       score1, score2) : void</text>
+  </g>
+
+  <!-- Dependency Arrows: Renderer -> Paddle & Ball -->
+  <!-- Renderer -> Paddle -->
+  <line x1="795" y1="602" x2="698" y2="602" class="line-dash" marker-end="url(#dash-arrow)"/>
+  <text x="746" y="594" text-anchor="middle" class="rel-label">«uses»</text>
+
+  <!-- Renderer -> Ball (routed cleanly below boxes) -->
+  <polyline points="860,705 860,735 185,735 185,708" class="line-dash" marker-end="url(#dash-arrow)"/>
+  <text x="522" y="728" text-anchor="middle" class="rel-label">«uses / draws»</text>
+</svg>
