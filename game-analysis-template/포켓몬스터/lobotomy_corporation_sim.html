@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LOBOTOMY CORPORATION - 시설 관리 시뮬레이션</title>
+<style>
+  :root {
+    --bg-dark: #0a0c0e;
+    --bg-panel: #14181d;
+    --bg-card: #1c2229;
+    --border-color: #2f3946;
+    --accent-red: #d9383a;
+    --accent-amber: #e5a93c;
+    --accent-green: #38b764;
+    --accent-blue: #3b82f6;
+    --accent-purple: #9b5de5;
+    --text-main: #e2e8f0;
+    --text-muted: #94a3b8;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
+  body { background-color: var(--bg-dark); color: var(--text-main); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Header */
+  header {
+    background: #0f1317; border-bottom: 2px solid var(--accent-red); padding: 10px 20px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .logo { font-weight: 900; font-size: 1.2rem; letter-spacing: 2px; color: var(--accent-red); }
+  .logo span { color: var(--text-main); font-size: 0.85rem; font-weight: 400; margin-left: 8px; }
+  .status-bar { display: flex; gap: 20px; font-size: 0.9rem; }
+  .status-item b { color: var(--accent-amber); }
+
+  /* Screen Containers */
+  .screen { display: none; flex: 1; padding: 20px; overflow-y: auto; flex-direction: column; }
+  .screen.active { display: flex; }
+
+  /* Title Screen */
+  #screen-title {
+    justify-content: center; align-items: center; text-align: center;
+    background: radial-gradient(circle at center, #1e1315 0%, #0a0c0e 70%);
+  }
+  .title-box { border: 2px solid var(--accent-red); padding: 50px 70px; background: rgba(15, 19, 23, 0.9); box-shadow: 0 0 30px rgba(217, 56, 58, 0.3); }
+  .title-box h1 { font-size: 2.8rem; color: var(--accent-red); letter-spacing: 4px; margin-bottom: 10px; }
+  .title-box p { color: var(--text-muted); margin-bottom: 30px; letter-spacing: 1px; }
+
+  /* Buttons */
+  .btn {
+    background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-color);
+    padding: 10px 18px; cursor: pointer; font-weight: bold; transition: 0.15s; border-radius: 3px;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent-amber); background: #262e38; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent-red); border-color: var(--accent-red); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #b82b2d; }
+  .btn-amber { background: #9c6b19; border-color: var(--accent-amber); color: #fff; }
+  .btn-green { background: #237a41; border-color: var(--accent-green); color: #fff; }
+  .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+
+  /* Grid & Cards */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; flex: 1; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 15px; flex: 1; overflow: hidden; }
+  .panel { background: var(--bg-panel); border: 1px solid var(--border-color); padding: 15px; display: flex; flex-direction: column; overflow-y: auto; }
+  .panel h2 { font-size: 1.05rem; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; margin-bottom: 12px; color: var(--accent-amber); display: flex; justify-content: space-between; }
+
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border-color); padding: 10px; margin-bottom: 8px; border-radius: 3px;
+  }
+  .card.selected { border-color: var(--accent-amber); box-shadow: 0 0 8px rgba(229, 169, 60, 0.3); }
+
+  .badge { display: inline-block; padding: 2px 6px; font-size: 0.75rem; border-radius: 2px; font-weight: bold; margin-right: 4px; }
+  .badge-rank { background: #2d3748; color: #cbd5e1; }
+  .badge-trait { background: #3b2d54; color: #d8b4fe; }
+  .badge-tool { background: #1e3a5f; color: #93c5fd; }
+  .badge-bio { background: #4a1d1f; color: #fca5a5; }
+  .badge-phenom { background: #423315; color: #fde047; }
+
+  .stats-row { display: flex; gap: 8px; font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; }
+  .stats-row span b { color: var(--text-main); }
+
+  /* Play Screen - Zones & Rooms */
+  .zone-box { border: 1px solid var(--border-color); margin-bottom: 12px; padding: 10px; background: #101418; }
+  .zone-title { font-size: 0.9rem; font-weight: bold; margin-bottom: 8px; padding-left: 6px; border-left: 3px solid var(--accent-blue); }
+  .zone-office .zone-title { border-color: var(--accent-green); color: var(--accent-green); }
+  .zone-low .zone-title { border-color: var(--accent-amber); color: var(--accent-amber); }
+  .zone-high .zone-title { border-color: var(--accent-red); color: var(--accent-red); }
+
+  .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .room-card {
+    background: var(--bg-card); border: 1px solid var(--border-color); padding: 8px; cursor: pointer; font-size: 0.85rem; transition: 0.15s;
+  }
+  .room-card:hover { border-color: var(--accent-blue); }
+  .room-card.danger { border-color: var(--accent-red); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 rgba(217,56,58,0.4); } 50% { box-shadow: 0 0 12px rgba(217,56,58,0.9); } 100% { box-shadow: 0 0 0 rgba(217,56,58,0.4); } }
+
+  .log-box {
+    background: #07090b; border: 1px solid var(--border-color); padding: 10px; flex: 1;
+    overflow-y: auto; font-family: monospace; font-size: 0.82rem; line-height: 1.5;
+  }
+  .log-entry { margin-bottom: 4px; border-bottom: 1px dashed #1e242b; padding-bottom: 2px; }
+  .log-event { color: var(--accent-red); font-weight: bold; }
+  .log-work { color: var(--accent-green); }
+  .log-cmd { color: var(--accent-amber); }
+
+  .cmd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+  .progress-wrap { width: 100%; height: 14px; background: #1e242b; border: 1px solid var(--border-color); margin-top: 6px; }
+  .progress-bar { height: 100%; background: var(--accent-amber); width: 0%; transition: width 0.3s; }
+
+  .footer-bar { margin-top: 15px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--border-color); padding-top: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">LOBOTOMY CORP. <span>FACILITY MANAGEMENT SYSTEM</span></div>
+  <div class="status-bar">
+    <div class="status-item">DAY: <b id="ui-day">1</b></div>
+    <div class="status-item">LOB(자금): <b id="ui-lob">100</b></div>
+    <div class="status-item">목표 에너지(PE): <b id="ui-energy">0 / 100</b></div>
+    <div class="status-item">보유 환상체: <b id="ui-abno-count">2</b></div>
+  </div>
+</header>
+
+<!-- 1. 타이틀 화면 -->
+<section id="screen-title" class="screen active">
+  <div class="title-box">
+    <h1>LOBOTOMY CORPORATION</h1>
+    <p>FACE THE FEAR, BUILD THE FUTURE - 시설 운영 및 환상체 관리 시뮬레이션</p>
+    <button class="btn btn-primary" style="font-size:1.1rem; padding:14px 36px;" onclick="game.startNewGame()">관리 시작 (START)</button>
+  </div>
+</section>
+
+<!-- 2. 직원 고용 및 편성 화면 -->
+<section id="screen-hire" class="screen">
+  <div class="grid-2">
+    <div class="panel">
+      <h2>
+        <span>지원자 목록 (고용 비용: 25 LOB)</span>
+        <button class="btn btn-sm" onclick="game.refreshCandidates()">목록 갱신 (5 LOB)</button>
+      </h2>
+      <div id="hire-candidates-list"></div>
+    </div>
+    <div class="panel">
+      <h2>
+        <span>현재 편성된 직원 (<span id="hired-count">0</span>/8)</span>
+        <span>도구 장착 가능</span>
+      </h2>
+      <div id="hired-staff-list"></div>
+      <div style="margin-top:auto; padding-top:10px; border-top:1px solid var(--border-color);">
+        <h3 style="font-size:0.9rem; color:var(--accent-blue); margin-bottom:6px;">보유 도구형 환상체/장비 창고</h3>
+        <div id="tool-inventory-list" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+      </div>
+    </div>
+  </div>
+  <div class="footer-bar">
+    <button class="btn btn-primary" onclick="game.startPlayPhase()">업무 개시 (플레이 진입) &rarr;</button>
+  </div>
+</section>
+
+<!-- 3. 플레이 화면 -->
+<section id="screen-play" class="screen">
+  <div style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+    <div>
+      <span style="font-size:0.9rem; color:var(--text-muted);">남은 업무 시간: <b id="play-timer" style="color:var(--accent-amber);">60</b>초</span>
+      <div class="progress-wrap" style="width:260px;"><div id="energy-bar" class="progress-bar"></div></div>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-sm btn-amber" onclick="game.triggerRandomEvent()">돌발 이벤트 발생 테스트</button>
+      <button class="btn btn-sm btn-green" onclick="game.finishPlayPhase()">조기 업무 종료</button>
+    </div>
+  </div>
+
+  <div class="grid-3">
+    <!-- 좌측: 직원 목록 및 지시 -->
+    <div class="panel">
+      <h2>직원 제어 (Employee)</h2>
+      <div id="play-staff-list" style="flex:1; overflow-y:auto;"></div>
+      <div style="border-top:1px solid var(--border-color); padding-top:8px;">
+        <div style="font-size:0.8rem; color:var(--accent-amber); margin-bottom:4px;">선택 직원: <b id="selected-staff-name">없음</b></div>
+        <div class="cmd-grid">
+          <button class="btn btn-sm" onclick="game.setCommand('이동')">이동 (Move)</button>
+          <button class="btn btn-sm" onclick="game.setCommand('작업 지시')">작업 지시</button>
+          <button class="btn btn-sm" onclick="game.setCommand('연구 지시')">연구 지시</button>
+          <button class="btn btn-sm" onclick="game.setCommand('전투 지시')">전투/진압</button>
+          <button class="btn btn-sm" onclick="game.setCommand('회복')">회복 (치료실)</button>
+          <button class="btn btn-sm" onclick="game.setCommand('대피')">대피 (대피소)</button>
+          <button class="btn btn-sm btn-primary" onclick="game.setCommand('핵작동')">핵작동 (초기화)</button>
+          <button class="btn btn-sm" onclick="game.setCommand('복원')">복원 (수리)</button>
+        </div>
+        <div style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">* 지시 버튼 클릭 후 우측 구획의 대상 방을 클릭하세요.</div>
+      </div>
+    </div>
+
+    <!-- 중앙: 구획 및 방 구조 -->
+    <div class="panel">
+      <h2>시설 구획 및 방 (Zones & Rooms)</h2>
+      <div id="zones-container"></div>
+    </div>
+
+    <!-- 우측: 환상체 및 시스템 로그 -->
+    <div class="panel">
+      <h2>격리 환상체 & 실시간 로그</h2>
+      <div id="play-abno-list" style="max-height:180px; overflow-y:auto; margin-bottom:10px;"></div>
+      <div id="play-log" class="log-box"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. 플레이 결과 화면 -->
+<section id="screen-result" class="screen">
+  <div class="panel" style="max-width:700px; margin:auto; width:100%;">
+    <h2>일일 관리 결과 보고서 (DAY <span id="res-day">1</span>)</h2>
+    <div id="result-summary" style="line-height:1.8; font-size:0.95rem; margin-bottom:20px;"></div>
+    <div class="footer-bar">
+      <button class="btn btn-primary" onclick="game.goToExplorePhase()">새로운 환상체 탐색 &rarr;</button>
+    </div>
+  </div>
+</section>
+
+<!-- 5. 환상체 탐색 화면 -->
+<section id="screen-explore" class="screen">
+  <div class="panel" style="max-width:850px; margin:auto; width:100%;">
+    <h2>미확인 환상체 추출 및 탐색 (Abnormality Extraction)</h2>
+    <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:15px;">
+      심연에서 감지된 세 가지 환상체 신호 중 하나를 선택하여 시설에 격리하십시오.
+    </p>
+    <div id="explore-choices" class="grid-3" style="overflow:visible;"></div>
+  </div>
+</section>
+
+<!-- 6. 탐색 결과 화면 -->
+<section id="screen-explore-result" class="screen">
+  <div class="panel" style="max-width:700px; margin:auto; width:100%;">
+    <h2>환상체 격리 완료 보고</h2>
+    <div id="explore-result-detail" style="line-height:1.8; margin-bottom:20px;"></div>
+    <div class="footer-bar">
+      <button class="btn btn-primary" onclick="game.nextDayToHire()">다음 날 준비 (직원 고용 및 편성) &rarr;</button>
+    </div>
+  </div>
+</section>
+
+<script>
+// ==========================================
+// 1. 클래스 설계 (Classes)
+// ==========================================
+
+class Employee {
+  constructor(id, name, rank, trait, stats) {
+    this.id = id;
+    this.name = name;
+    this.rank = rank; // 연구원, 경비원, 기동 부대, 실험체
+    this.trait = trait; // 빠름, 힘이 쎔, 도구 능통, 감이 좋음
+    this.stats = stats; // { courage: 용기, wisdom: 지혜, temperance: 절제, luck: 운 }
+    this.hp = 100;
+    this.maxHp = 100;
+    this.sanity = 100;
+    this.location = '병영';
+    this.equippedTool = null;
+    this.status = '대기';
+  }
+
+  select() { return `${this.name} (${this.rank})`; }
+  move(roomName) {
+    this.location = roomName;
+    this.status = '이동 완료';
+  }
+  work(abno) {
+    let bonus = (this.trait === '감이 좋음' ? 15 : 0) + (this.equippedTool ? this.equippedTool.bonus : 0);
+    let score = this.stats.temperance + this.stats.wisdom + bonus + Math.floor(Math.random() * 20);
+    this.status = `${abno.name} 작업 중`;
+    return score;
+  }
+  research() {
+    let bonus = this.rank === '연구원' ? 20 : 5;
+    this.status = '연구 수행 중';
+    return this.stats.wisdom + bonus;
+  }
+  combat(event) {
+    let bonus = (this.rank === '기동 부대' ? 25 : (this.rank === '경비원' ? 15 : 0)) + (this.trait === '힘이 쎔' ? 15 : 0);
+    this.status = '진압/전투 중';
+    return this.stats.courage + bonus;
+  }
+  recover() {
+    this.hp = Math.min(this.maxHp, this.hp + 40);
+    this.sanity = Math.min(100, this.sanity + 40);
+    this.status = '회복 완료';
+  }
+  evacuate() {
+    this.location = '대피소';
+    this.status = '대피 완료';
+  }
+  activateNuke() {
+    this.status = '핵작동 실행';
+  }
+  restore(room) {
+    room.damaged = false;
+    this.status = `${room.name} 복원 완료`;
+  }
+}
+
+class ToolItem {
+  constructor(id, name, effectDesc, bonus) {
+    this.id = id;
+    this.name = name;
+    this.effectDesc = effectDesc;
+    this.bonus = bonus;
+  }
+}
+
+class Abnormality {
+  constructor(id, code, name, type, riskLevel, desc) {
+    this.id = id;
+    this.code = code;
+    this.name = name;
+    this.type = type; // 도구형, 생물형, 현상형
+    this.riskLevel = riskLevel; // ZAYIN, TETH, HE, WAW, ALEPH
+    this.desc = desc;
+    this.escaped = false;
+  }
+}
+
+class FacilityEvent {
+  constructor(type, targetRoom, severity, desc) {
+    this.type = type; // 반란, 폭동, 탈출, 침입
+    this.targetRoom = targetRoom;
+    this.severity = severity;
+    this.desc = desc;
+    this.active = true;
+  }
+}
+
+class Room {
+  constructor(name, zoneName, desc) {
+    this.name = name; // 격리실, 연구실, 실험체 생활실, 병영, 핵 보관실, 치료실, 대피소
+    this.zoneName = zoneName;
+    this.desc = desc;
+    this.damaged = false;
+    this.activeEvent = null;
+    this.assignedAbno = null;
+  }
+}
+
+class Zone {
+  constructor(name, cssClass, rooms) {
+    this.name = name; // 사무구역, 저위험군, 고위험군
+    this.cssClass = cssClass;
+    this.rooms = rooms;
+  }
+}
+
+// ==========================================
+// 2. 메인 게임 컨트롤러 (HireAndOrganize + Play + Explore)
+// ==========================================
+
+const RANKS = ['연구원', '경비원', '기동 부대', '실험체'];
+const TRAITS = ['빠름', '힘이 쎔', '도구 능통', '감이 좋음'];
+const NAMES = ['말쿠트', '예소드', '호드', '네짜흐', '티페리트', '게부라', '헤세드', '비나', '호크마', '롤랑', '앤젤라', '칼리', '아인', '벤자민'];
+
+const ABNO_POOL = [
+  new Abnormality(1, 'O-03-03', '단 한 번의 악과 수백 가지 선행', '생물형', 'ZAYIN', '해골 십자가 형태의 환상체. 참회 작업을 통해 안정적인 에너지를 추출한다.'),
+  new Abnormality(2, 'T-09-09', '테레시아 (오르골)', '도구형', 'TETH', '장착 및 사용 시 직원의 정신력을 안정시키고 작업 효율을 높여주는 오르골.'),
+  new Abnormality(3, 'F-01-57', '붉은 두건의 용병', '생물형', 'WAW', '탈출한 다른 환상체를 사냥하려는 본능을 지닌 전투형 환상체.'),
+  new Abnormality(4, 'O-02-62', '심판새', '생물형', 'WAW', '불공정한 저울을 들고 시설의 죄를 심판하는 거대한 새.'),
+  new Abnormality(5, 'T-05-41', '노래하는 기계', '도구형', 'HE', '인간을 재료로 아름다운 선율을 연주하는 위험한 기계 장치.'),
+  new Abnormality(6, 'O-01-45', '역병 의사', '현상형', 'ZAYIN', '시설 내 축복이라는 이름의 현상을 일으켜 직원들을 변모시킨다.'),
+  new Abnormality(7, 'D-03-109', '녹아내리는 사랑', '현상형', 'ALEPH', '점액질의 감염 현상을 일으켜 구획 전체를 오염시키는 고위험 환상체.'),
+  new Abnormality(8, 'T-09-85', '행동 교정기', '도구형', 'TETH', '착용자의 능력치를 강제로 끌어올리지만 부작용을 동반하는 머리띠.')
+];
+
+class LobotomyGame {
+  constructor() {
+    this.day = 1;
+    this.lob = 100;
+    this.energy = 0;
+    this.targetEnergy = 100;
+    this.staff = [];
+    this.candidates = [];
+    this.tools = [
+      new ToolItem(101, '표준 진압봉', '전투 및 작업 보너스 +10', 10),
+      new ToolItem(102, '테레시아 오르골', '정신 안정 및 작업 보너스 +15', 15)
+    ];
+    this.abnormalities = [ABNO_POOL[0], ABNO_POOL[2]];
+    this.zones = [];
+    this.selectedStaffId = null;
+    this.pendingCommand = null;
+    this.timerInterval = null;
+    this.timeLeft = 60;
+    this.exploreOptions = [];
+    this.lastExploredAbno = null;
+
+    this.initFacility();
+  }
+
+  initFacility() {
+    this.zones = [
+      new Zone('사무구역', 'zone-office', [
+        new Room('연구실', '사무구역', '환상체 데이터 연구 및 LOB 추가 획득'),
+        new Room('치료실', '사무구역', '부상 및 공황 직원 체력/정신력 회복'),
+        new Room('대피소', '사무구역', '비상 사태 시 직원 안전 대피 구역')
+      ]),
+      new Zone('저위험군', 'zone-low', [
+        new Room('병영', '저위험군', '경비원 및 기동 부대 대기실'),
+        new Room('실험체 생활실', '저위험군', '실험체 계급 직원 관리 구역'),
+        new Room('격리실 A', '저위험군', '저위험 환상체 수용 격리실')
+      ]),
+      new Zone('고위험군', 'zone-high', [
+        new Room('격리실 B', '고위험군', '고위험 환상체 수용 격리실'),
+        new Room('핵 보관실', '고위험군', '시설 자폭 및 비상 초기화 장치 보유')
+      ])
+    ];
+    this.assignAbnosToRooms();
+  }
+
+  assignAbnosToRooms() {
+    const cellA = this.findRoom('격리실 A');
+    const cellB = this.findRoom('격리실 B');
+    if (cellA && this.abnormalities[0]) cellA.assignedAbno = this.abnormalities[0];
+    if (cellB && this.abnormalities[1]) cellB.assignedAbno = this.abnormalities[1];
+  }
+
+  findRoom(name) {
+    for (let z of this.zones) {
+      for (let r of z.rooms) {
+        if (r.name === name) return r;
+      }
+    }
+    return null;
+  }
+
+  switchScreen(screenId) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(screenId).classList.add('active');
+    this.updateHeader();
+  }
+
+  updateHeader() {
+    document.getElementById('ui-day').innerText = this.day;
+    document.getElementById('ui-lob').innerText = this.lob;
+    document.getElementById('ui-energy').innerText = `${this.energy} / ${this.targetEnergy}`;
+    document.getElementById('ui-abno-count').innerText = this.abnormalities.length;
+  }
+
+  // --- 타이틀 -> 직원 고용 및 편성 ---
+  startNewGame() {
+    this.day = 1;
+    this.lob = 100;
+    this.staff = [
+      this.createRandomEmployee(1),
+      this.createRandomEmployee(2)
+    ];
+    this.generateCandidates();
+    this.renderHireScreen();
+    this.switchScreen('screen-hire');
+  }
+
+  createRandomEmployee(id) {
+    const name = NAMES[Math.floor(Math.random() * NAMES.length)] + '-' + Math.floor(10 + Math.random() * 89);
+    const rank = RANKS[Math.floor(Math.random() * RANKS.length)];
+    const trait = TRAITS[Math.floor(Math.random() * TRAITS.length)];
+    const stats = {
+      courage: Math.floor(15 + Math.random() * 25),
+      wisdom: Math.floor(15 + Math.random() * 25),
+      temperance: Math.floor(15 + Math.random() * 25),
+      luck: Math.floor(15 + Math.random() * 25)
+    };
+    return new Employee(id, name, rank, trait, stats);
+  }
+
+  generateCandidates() {
+    this.candidates = [];
+    for (let i = 0; i < 4; i++) {
+      this.candidates.push(this.createRandomEmployee(Date.now() + i));
+    }
+  }
+
+  refreshCandidates() {
+    if (this.lob < 5) return alert('LOB가 부족합니다.');
+    this.lob -= 5;
+    this.generateCandidates();
+    this.renderHireScreen();
+    this.updateHeader();
+  }
+
+  hireEmployee(candId) {
+    if (this.lob < 25) return alert('고용 비용(25 LOB)이 부족합니다.');
+    if (this.staff.length >= 8) return alert('최대 편성 인원(8명)에 도달했습니다.');
+    const idx = this.candidates.findIndex(c => c.id === candId);
+    if (idx > -1) {
+      this.lob -= 25;
+      this.staff.push(this.candidates[idx]);
+      this.candidates.splice(idx, 1);
+      this.renderHireScreen();
+      this.updateHeader();
+    }
+  }
+
+  equipToolToStaff(toolId) {
+    if (this.staff.length === 0) return;
+    const tool = this.tools.find(t => t.id === toolId);
+    // 도구 능통 특성이 있는 직원 우선, 없으면 첫 번째 미장착 직원
+    let target = this.staff.find(s => s.trait === '도구 능통' && !s.equippedTool) || this.staff.find(s => !s.equippedTool) || this.staff[0];
+    target.equippedTool = tool;
+    this.renderHireScreen();
+  }
+
+  renderHireScreen() {
+    const candDiv = document.getElementById('hire-candidates-list');
+    candDiv.innerHTML = this.candidates.map(c => `
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <b>${c.name}</b>
+            <span class="badge badge-rank">${c.rank}</span>
+            <span class="badge badge-trait">${c.trait}</span>
+          </div>
+          <button class="btn btn-sm btn-green" onclick="game.hireEmployee(${c.id})">고용 (25 LOB)</button>
+        </div>
+        <div class="stats-row">
+          <span>용기: <b>${c.stats.courage}</b></span>
+          <span>지혜: <b>${c.stats.wisdom}</b></span>
+          <span>절제: <b>${c.stats.temperance}</b></span>
+          <span>운: <b>${c.stats.luck}</b></span>
+        </div>
+      </div>
+    `).join('');
+
+    document.getElementById('hired-count').innerText = this.staff.length;
+    const staffDiv = document.getElementById('hired-staff-list');
+    staffDiv.innerHTML = this.staff.map(s => `
+      <div class="card">
+        <div>
+          <b>${s.name}</b>
+          <span class="badge badge-rank">${s.rank}</span>
+          <span class="badge badge-trait">${s.trait}</span>
+          ${s.equippedTool ? `<span class="badge badge-tool">장착: ${s.equippedTool.name}</span>` : ''}
+        </div>
+        <div class="stats-row">
+          <span>용기: <b>${s.stats.courage}</b></span>
+          <span>지혜: <b>${s.stats.wisdom}</b></span>
+          <span>절제: <b>${s.stats.temperance}</b></span>
+          <span>운: <b>${s.stats.luck}</b></span>
+        </div>
+      </div>
+    `).join('');
+
+    const toolDiv = document.getElementById('tool-inventory-list');
+    toolDiv.innerHTML = this.tools.map(t => `
+      <button class="btn btn-sm" onclick="game.equipToolToStaff(${t.id})" title="${t.effectDesc}">
+        🔧 ${t.name} (+${t.bonus}) 장착
+      </button>
+    `).join('');
+  }
+
+  // --- 플레이 단계 ---
+  startPlayPhase() {
+    if (this.staff.length === 0) return alert('최소 1명의 직원을 고용해야 합니다.');
+    this.energy = 0;
+    this.targetEnergy = 80 + (this.day * 20);
+    this.timeLeft = 60;
+    this.selectedStaffId = this.staff[0].id;
+    this.pendingCommand = null;
+
+    this.staff.forEach(s => {
+      s.hp = 100;
+      s.sanity = 100;
+      s.location = '병영';
+      s.status = '대기';
+    });
+
+    this.assignAbnosToRooms();
+    document.getElementById('play-log').innerHTML = '';
+    this.addLog(`[DAY ${this.day}] 업무가 개시되었습니다. 목표 에너지: ${this.targetEnergy} PE`, 'log-cmd');
+    this.renderPlayScreen();
+    this.switchScreen('screen-play');
+
+    clearInterval(this.timerInterval);
+    this.timerInterval = setInterval(() => this.tick(), 1000);
+  }
+
+  tick() {
+    this.timeLeft--;
+    document.getElementById('play-timer').innerText = this.timeLeft;
+
+    // 12초마다 랜덤 이벤트 발생 가능성
+    if (this.timeLeft > 5 && this.timeLeft % 15 === 0) {
+      this.triggerRandomEvent();
+    }
+
+    if (this.energy >= this.targetEnergy) {
+      this.addLog('목표 에너지를 모두 생산했습니다! 업무를 종료할 수 있습니다.', 'log-work');
+      this.finishPlayPhase();
+    } else if (this.timeLeft <= 0) {
+      this.addLog('업무 시간이 종료되었습니다.', 'log-event');
+      this.finishPlayPhase();
+    }
+  }
+
+  addLog(msg, cls = '') {
+    const box = document.getElementById('play-log');
+    const div = document.createElement('div');
+    div.className = `log-entry ${cls}`;
+    div.innerText = `[${60 - this.timeLeft}s] ${msg}`;
+    box.prepend(div);
+  }
+
+  selectStaff(id) {
+    this.selectedStaffId = id;
+    this.renderPlayScreen();
+  }
+
+  setCommand(cmd) {
+    const st = this.staff.find(s => s.id === this.selectedStaffId);
+    if (!st) return alert('먼저 직원을 선택하세요.');
+
+    // 즉시 실행형 지시
+    if (cmd === '대피') {
+      st.evacuate();
+      this.addLog(`${st.name}이(가) 대피소로 긴급 대피했습니다.`, 'log-cmd');
+      this.renderPlayScreen();
+      return;
+    }
+    if (cmd === '회복') {
+      st.move('치료실');
+      st.recover();
+      this.addLog(`${st.name}이(가) 치료실에서 체력과 정신력을 회복했습니다.`, 'log-work');
+      this.renderPlayScreen();
+      return;
+    }
+    if (cmd === '핵작동') {
+      if (confirm('경고: 핵 보관실의 장치를 작동시켜 모든 돌발 이벤트를 강제 소멸시키겠습니까? (직원 전원 부상 위험)')) {
+        st.move('핵 보관실');
+        st.activateNuke();
+        this.zones.forEach(z => z.rooms.forEach(r => { r.activeEvent = null; r.damaged = true; }));
+        this.staff.forEach(s => s.hp = Math.max(10, s.hp - 50));
+        this.addLog('☢️ [핵작동] 시설 내 모든 위협이 소멸되었으나 구획이 손상되었습니다!', 'log-event');
+        this.renderPlayScreen();
+      }
+      return;
+    }
+
+    this.pendingCommand = cmd;
+    this.addLog(`[지시 대기] ${st.name} -> '${cmd}' 대상 방을 클릭하세요.`, 'log-cmd');
+  }
+
+  executeRoomAction(roomName) {
+    const st = this.staff.find(s => s.id === this.selectedStaffId);
+    const room = this.findRoom(roomName);
+    if (!st || !room) return;
+
+    const cmd = this.pendingCommand || '이동';
+    st.move(room.name);
+
+    if (cmd === '이동') {
+      this.addLog(`${st.name}이(가) [${room.name}]으로 이동했습니다.`, 'log-cmd');
+    } else if (cmd === '작업 지시') {
+      if (room.assignedAbno) {
+        const score = st.work(room.assignedAbno);
+        const gained = Math.floor(score * 0.45);
+        this.energy += gained;
+        st.sanity = Math.max(0, st.sanity - 8);
+        this.addLog(`${st.name}이(가) [${room.assignedAbno.name}] 작업 성공! (+${gained} PE)`, 'log-work');
+      } else {
+        this.addLog(`[${room.name}]에는 격리된 환상체가 없습니다.`, 'log-cmd');
+      }
+    } else if (cmd === '연구 지시') {
+      if (room.name === '연구실') {
+        const res = st.research();
+        const lobGain = Math.floor(res * 0.3);
+        this.lob += lobGain;
+        this.addLog(`${st.name}이(가) 연구실에서 데이터 분석 완료! (+${lobGain} LOB)`, 'log-work');
+      } else {
+        this.addLog(`연구 지시는 [연구실]에서만 가능합니다.`, 'log-cmd');
+      }
+    } else if (cmd === '전투 지시') {
+      if (room.activeEvent) {
+        const power = st.combat(room.activeEvent);
+        if (power >= room.activeEvent.severity) {
+          this.addLog(`⚔️ ${st.name}이(가) [${room.name}]의 '${room.activeEvent.type}' 사태를 진압했습니다!`, 'log-work');
+          room.activeEvent = null;
+        } else {
+          room.activeEvent.severity -= power;
+          st.hp = Math.max(0, st.hp - 25);
+          this.addLog(`⚔️ ${st.name}이(가) 교전 중 부상을 입었습니다! (남은 위협도: ${room.activeEvent.severity})`, 'log-event');
+        }
+      } else {
+        this.addLog(`[${room.name}]에는 진압할 이벤트가 없습니다.`, 'log-cmd');
+      }
+    } else if (cmd === '복원') {
+      if (room.damaged) {
+        st.restore(room);
+        this.addLog(`🔧 ${st.name}이(가) [${room.name}] 시설 복원을 완료했습니다.`, 'log-work');
+      } else {
+        this.addLog(`[${room.name}]은(는) 손상되지 않았습니다.`, 'log-cmd');
+      }
+    }
+
+    this.pendingCommand = null;
+    this.updateHeader();
+    this.renderPlayScreen();
+  }
+
+  triggerRandomEvent() {
+    const eventTypes = ['반란', '폭동', '탈출', '침입'];
+    const eType = eventTypes[Math.floor(Math.random() * eventTypes.length)];
+    const allRooms = this.zones.flatMap(z => z.rooms);
+    const target = allRooms[Math.floor(Math.random() * allRooms.length)];
+    target.activeEvent = new FacilityEvent(eType, target.name, 30 + this.day * 10, `${target.name}에서 ${eType} 발생!`);
+    this.addLog(`🚨 [경보] ${target.zoneName} - [${target.name}] 구역에 '${eType}' 이벤트 발생!`, 'log-event');
+    this.renderPlayScreen();
+  }
+
+  renderPlayScreen() {
+    const pct = Math.min(100, Math.floor((this.energy / this.targetEnergy) * 100));
+    document.getElementById('energy-bar').style.width = pct + '%';
+
+    const st = this.staff.find(s => s.id === this.selectedStaffId);
+    document.getElementById('selected-staff-name').innerText = st ? `${st.name} (${st.rank})` : '없음';
+
+    document.getElementById('play-staff-list').innerHTML = this.staff.map(s => `
+      <div class="card ${s.id === this.selectedStaffId ? 'selected' : ''}" style="cursor:pointer;" onclick="game.selectStaff(${s.id})">
+        <div style="display:flex; justify-content:space-between;">
+          <b>${s.name}</b>
+          <span class="badge badge-rank">${s.rank}</span>
+        </div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">
+          위치: <b style="color:var(--accent-blue);">${s.location}</b> | 상태: ${s.status}
+        </div>
+        <div style="font-size:0.75rem; margin-top:3px;">
+          HP: <b style="color:var(--accent-green);">${s.hp}</b> / 정신력: <b style="color:var(--accent-purple);">${s.sanity}</b>
+        </div>
+      </div>
+    `).join('');
+
+    document.getElementById('zones-container').innerHTML = this.zones.map(z => `
+      <div class="zone-box ${z.cssClass}">
+        <div class="zone-title">${z.name}</div>
+        <div class="room-grid">
+          ${z.rooms.map(r => `
+            <div class="room-card ${r.activeEvent ? 'danger' : ''}" onclick="game.executeRoomAction('${r.name}')">
+              <div style="font-weight:bold; margin-bottom:4px;">
+                ${r.name} ${r.damaged ? '🔥(손상)' : ''}
+              </div>
+              <div style="font-size:0.75rem; color:var(--text-muted);">${r.desc}</div>
+              ${r.assignedAbno ? `<div style="margin-top:5px; font-size:0.75rem; color:var(--accent-amber);">수용: ${r.assignedAbno.name}</div>` : ''}
+              ${r.activeEvent ? `<div style="margin-top:5px; font-size:0.75rem; color:var(--accent-red); font-weight:bold;">⚠️ ${r.activeEvent.type} (위협:${r.activeEvent.severity})</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+
+    document.getElementById('play-abno-list').innerHTML = this.abnormalities.map(a => `
+      <div class="card" style="padding:6px 10px;">
+        <span class="badge ${a.type === '도구형' ? 'badge-tool' : (a.type === '생물형' ? 'badge-bio' : 'badge-phenom')}">${a.type}</span>
+        <b>${a.name}</b> <span style="font-size:0.75rem; color:var(--text-muted);">(${a.riskLevel})</span>
+      </div>
+    `).join('');
+  }
+
+  // --- 플레이 결과 단계 ---
+  finishPlayPhase() {
+    clearInterval(this.timerInterval);
+    const success = this.energy >= this.targetEnergy;
+    const rewardLob = success ? 45 : 15;
+    this.lob += rewardLob;
+
+    document.getElementById('res-day').innerText = this.day;
+    document.getElementById('result-summary').innerHTML = `
+      <p>• 업무 달성 여부: <b style="color:${success ? 'var(--accent-green)' : 'var(--accent-red)'};">${success ? '목표 에너지 달성 성공' : '목표 에너지 미달'}</b></p>
+      <p>• 생산된 총 에너지: <b>${this.energy} / ${this.targetEnergy} PE</b></p>
+      <p>• 생존 직원 수: <b>${this.staff.filter(s => s.hp > 0).length} / ${this.staff.length} 명</b></p>
+      <p>• 정산 보너스 자금: <b>+${rewardLob} LOB</b> (현재 보유: ${this.lob} LOB)</p>
+    `;
+    this.switchScreen('screen-result');
+  }
+
+  // --- 환상체 탐색 단계 ---
+  goToExplorePhase() {
+    const shuffled = [...ABNO_POOL].sort(() => 0.5 - Math.random());
+    this.exploreOptions = shuffled.slice(0, 3);
+
+    document.getElementById('explore-choices').innerHTML = this.exploreOptions.map((a, idx) => `
+      <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <div style="margin-bottom:8px;">
+            <span class="badge ${a.type === '도구형' ? 'badge-tool' : (a.type === '생물형' ? 'badge-bio' : 'badge-phenom')}">${a.type}</span>
+            <span class="badge badge-rank">${a.riskLevel}</span>
+          </div>
+          <h3 style="font-size:1.05rem; color:var(--accent-amber); margin-bottom:4px;">${a.code}</h3>
+          <div style="font-weight:bold; margin-bottom:8px;">${a.name}</div>
+          <p style="font-size:0.85rem; color:var(--text-muted); line-height:1.5;">${a.desc}</p>
+        </div>
+        <button class="btn btn-primary" style="margin-top:15px; width:100%;" onclick="game.selectAbnormality(${idx})">이 환상체 격리</button>
+      </div>
+    `).join('');
+
+    this.switchScreen('screen-explore');
+  }
+
+  // --- 탐색 결과 단계 ---
+  selectAbnormality(idx) {
+    const chosen = this.exploreOptions[idx];
+    this.lastExploredAbno = chosen;
+
+    if (chosen.type === '도구형') {
+      this.tools.push(new ToolItem(Date.now(), chosen.name, chosen.desc, 20));
+    } else {
+      this.abnormalities.push(chosen);
+    }
+
+    document.getElementById('explore-result-detail').innerHTML = `
+      <p>• 식별 코드: <b>${chosen.code}</b></p>
+      <p>• 환상체 명칭: <b style="color:var(--accent-amber);">${chosen.name}</b></p>
+      <p>• 분류 및 위험등급: <b>${chosen.type} / ${chosen.riskLevel}</b></p>
+      <p>• 처리 결과: <b>${chosen.type === '도구형' ? '도구 창고에 등록되어 직원에게 장착할 수 있습니다.' : '시설 내 격리실에 신규 배정되었습니다.'}</b></p>
+      <p style="margin-top:10px; color:var(--text-muted);">${chosen.desc}</p>
+    `;
+    this.switchScreen('screen-explore-result');
+  }
+
+  // --- 다시 -> 직원 고용 및 편성 ---
+  nextDayToHire() {
+    this.day++;
+    this.generateCandidates();
+    this.renderHireScreen();
+    this.switchScreen('screen-hire');
+  }
+}
+
+const game = new LobotomyGame();
+</script>
+</body>
+</html>

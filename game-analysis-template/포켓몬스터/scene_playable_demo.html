@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scene Architecture Playable Demo</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --purple: #a855f7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  body { background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 20px; }
+  header { text-align: center; margin-bottom: 16px; }
+  header h1 { font-size: 1.4rem; color: var(--accent); margin-bottom: 4px; }
+  header p { font-size: 0.85rem; color: var(--muted); }
+
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 16px;
+    width: 100%;
+    max-width: 1020px;
+  }
+  @media (max-width: 860px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .game-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .scene-tabs {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 12px;
+  }
+  .tab-btn {
+    flex: 1;
+    padding: 8px 10px;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+    transition: all 0.15s;
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #0f172a;
+    border-color: var(--accent);
+  }
+  canvas {
+    background: #090d16;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    width: 100%;
+    max-width: 620px;
+    height: 380px;
+    display: block;
+  }
+  .controls {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+  }
+  button.action-btn {
+    padding: 9px 16px;
+    border-radius: 8px;
+    border: none;
+    font-weight: 600;
+    font-size: 0.88rem;
+    cursor: pointer;
+    background: #334155;
+    color: var(--text);
+    transition: transform 0.1s, opacity 0.15s;
+  }
+  button.action-btn:hover { opacity: 0.9; }
+  button.action-btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--accent) !important; color: #0f172a !important; }
+  .btn-danger { background: var(--red) !important; color: #fff !important; }
+  .btn-success { background: var(--green) !important; color: #0f172a !important; }
+  .btn-amber { background: var(--amber) !important; color: #0f172a !important; }
+
+  .side-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .card h3 { font-size: 0.85rem; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .lifecycle-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 0.8rem;
+    font-weight: bold;
+    margin-right: 4px;
+  }
+  .log-box {
+    height: 210px;
+    overflow-y: auto;
+    font-family: 'Consolas', monospace;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: #cbd5e1;
+  }
+  .log-enter { color: #4ade80; }
+  .log-update { color: #38bdf8; }
+  .log-exit { color: #f87171; }
+  .log-info { color: #fbbf24; }
+  .stat-row { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Scene State Machine Playable Demo</h1>
+  <p>abstract class Scene { Enter(), Update(), Exit() } 기반 실시간 씬 전환 RPG 데모</p>
+</header>
+
+<div class="main-grid">
+  <div class="game-box">
+    <div class="scene-tabs">
+      <button class="tab-btn active" id="tab-TitleScene" onclick="sceneManager.changeScene('TitleScene')">TitleScene</button>
+      <button class="tab-btn" id="tab-FieldScene" onclick="sceneManager.changeScene('FieldScene')">FieldScene</button>
+      <button class="tab-btn" id="tab-BattleScene" onclick="sceneManager.changeScene('BattleScene')">BattleScene</button>
+      <button class="tab-btn" id="tab-HonorScene" onclick="sceneManager.changeScene('HonorScene')">HonorScene</button>
+    </div>
+    <canvas id="gameCanvas" width="620" height="380"></canvas>
+    <div class="controls" id="sceneControls"></div>
+  </div>
+
+  <div class="side-panel">
+    <div class="card">
+      <h3>Current Active Scene</h3>
+      <div class="stat-row"><span>Class:</span><strong id="uiSceneName" style="color:var(--accent)">TitleScene</strong></div>
+      <div class="stat-row"><span>Update() Ticks:</span><span id="uiTickCount">0</span></div>
+      <div class="stat-row"><span>Player HP:</span><span id="uiHp">100 / 100</span></div>
+      <div class="stat-row"><span>Honor Score:</span><span id="uiScore" style="color:var(--amber)">0 pts</span></div>
+    </div>
+
+    <div class="card">
+      <h3>Scene Lifecycle Log</h3>
+      <div class="log-box" id="logBox"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// 1. Abstract Base Class: Scene
+// ==========================================
+class Scene {
+  constructor(name, manager) {
+    if (new.target === Scene) {
+      throw new TypeError("Cannot instantiate abstract class Scene directly.");
+    }
+    this.name = name;
+    this.manager = manager;
+    this.ticks = 0;
+  }
+  Enter() { throw new Error("Method 'Enter()' must be implemented."); }
+  Update(dt) { throw new Error("Method 'Update()' must be implemented."); }
+  Exit() { throw new Error("Method 'Exit()' must be implemented."); }
+  Render(ctx) {}
+}
+
+// ==========================================
+// 2. Concrete Scene Classes
+// ==========================================
+class TitleScene extends Scene {
+  constructor(manager) {
+    super("TitleScene", manager);
+    this.pulse = 0;
+  }
+  Enter() {
+    this.ticks = 0;
+    logLifecycle(`[${this.name}] Enter() - 타이틀 리소스 초기화`, "enter");
+    setControls([
+      { label: "게임 시작 (FieldScene 이동)", cls: "btn-primary", fn: () => this.manager.changeScene("FieldScene") },
+      { label: "명예의 전당 (HonorScene)", cls: "btn-amber", fn: () => this.manager.changeScene("HonorScene") }
+    ]);
+  }
+  Update(dt) {
+    this.ticks++;
+    this.pulse += dt * 3;
+  }
+  Exit() {
+    logLifecycle(`[${this.name}] Exit() - 타이틀 UI 정리`, "exit");
+  }
+  Render(ctx) {
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, 620, 380);
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 32px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("CHRONICLES OF OOP", 310, 140);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "15px monospace";
+    ctx.fillText("extends Scene { Enter() | Update() | Exit() }", 310, 175);
+
+    const alpha = 0.5 + 0.5 * Math.sin(this.pulse);
+    ctx.fillStyle = `rgba(248, 250, 252, ${alpha})`;
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText("아래 [게임 시작] 버튼을 눌러 FieldScene으로 진입하세요", 310, 250);
+  }
+}
+
+class FieldScene extends Scene {
+  constructor(manager) {
+    super("FieldScene", manager);
+    this.player = { x: 100, y: 190, speed: 180 };
+    this.enemy = { x: 460, y: 190, radius: 22 };
+  }
+  Enter() {
+    this.ticks = 0;
+    this.player.x = 120;
+    this.player.y = 190;
+    logLifecycle(`[${this.name}] Enter() - 필드 맵 및 플레이어 스폰`, "enter");
+    setControls([
+      { label: "◀ 왼쪽 이동", fn: () => this.move(-45, 0) },
+      { label: "▲ 위", fn: () => this.move(0, -45) },
+      { label: "▼ 아래", fn: () => this.move(0, 45) },
+      { label: "▶ 오른쪽 이동 (적 조우)", cls: "btn-primary", fn: () => this.move(55, 0) },
+      { label: "타이틀로", fn: () => this.manager.changeScene("TitleScene") }
+    ]);
+  }
+  move(dx, dy) {
+    this.player.x = Math.max(30, Math.min(590, this.player.x + dx));
+    this.player.y = Math.max(30, Math.min(350, this.player.y + dy));
+  }
+  Update(dt) {
+    this.ticks++;
+    if (keys["ArrowLeft"] || keys["a"]) this.move(-this.player.speed * dt, 0);
+    if (keys["ArrowRight"] || keys["d"]) this.move(this.player.speed * dt, 0);
+    if (keys["ArrowUp"] || keys["w"]) this.move(0, -this.player.speed * dt);
+    if (keys["ArrowDown"] || keys["s"]) this.move(0, this.player.speed * dt);
+
+    const dist = Math.hypot(this.player.x - this.enemy.x, this.player.y - this.enemy.y);
+    if (dist < 42) {
+      logLifecycle(`[${this.name}] 몬스터 충돌 감지! 씬 전환 요청`, "info");
+      this.manager.changeScene("BattleScene");
+    }
+  }
+  Exit() {
+    logLifecycle(`[${this.name}] Exit() - 필드 좌표 저장 및 입력 해제`, "exit");
+  }
+  Render(ctx) {
+    ctx.fillStyle = "#064e3b";
+    ctx.fillRect(0, 0, 620, 380);
+
+    // Grid
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    for (let x = 0; x < 620; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 380); ctx.stroke(); }
+    for (let y = 0; y < 380; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(620, y); ctx.stroke(); }
+
+    // Enemy
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(this.enemy.x, this.enemy.y, this.enemy.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("MONSTER", this.enemy.x, this.enemy.y - 30);
+
+    // Player
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(this.player.x - 16, this.player.y - 16, 32, 32);
+    ctx.fillStyle = "#fff";
+    ctx.fillText("HERO (WASD/방향키)", this.player.x, this.player.y - 24);
+  }
+}
+
+class BattleScene extends Scene {
+  constructor(manager) {
+    super("BattleScene", manager);
+    this.enemyHp = 60;
+    this.shake = 0;
+  }
+  Enter() {
+    this.ticks = 0;
+    this.enemyHp = 60;
+    this.shake = 0;
+    logLifecycle(`[${this.name}] Enter() - 전투 돌입! 몬스터 HP: ${this.enemyHp}`, "enter");
+    setControls([
+      { label: "⚔️ 공격하기 (Attack)", cls: "btn-danger", fn: () => this.attack() },
+      { label: "💚 회복 (Heal +20)", cls: "btn-success", fn: () => this.heal() },
+      { label: "🏃 도망치기 (FieldScene)", fn: () => this.manager.changeScene("FieldScene") }
+    ]);
+  }
+  attack() {
+    const dmg = Math.floor(Math.random() * 15) + 20;
+    this.enemyHp = Math.max(0, this.enemyHp - dmg);
+    this.shake = 10;
+    logLifecycle(`[${this.name}] 플레이어 공격! 데미지 ${dmg} (남은 적 HP: ${this.enemyHp})`, "info");
+
+    if (this.enemyHp === 0) {
+      gameState.score += 150;
+      logLifecycle(`[${this.name}] 전투 승리! 명예 점수 +150 획득`, "enter");
+      this.manager.changeScene("HonorScene");
+      return;
+    }
+
+    const enemyDmg = Math.floor(Math.random() * 10) + 8;
+    gameState.hp = Math.max(0, gameState.hp - enemyDmg);
+    if (gameState.hp === 0) {
+      logLifecycle(`[${this.name}] 플레이어 쓰러짐... HP 복구 후 타이틀로 이동`, "exit");
+      gameState.hp = 100;
+      this.manager.changeScene("TitleScene");
+    }
+  }
+  heal() {
+    gameState.hp = Math.min(100, gameState.hp + 20);
+    logLifecycle(`[${this.name}] 체력 회복 (+20)`, "info");
+  }
+  Update(dt) {
+    this.ticks++;
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 40);
+  }
+  Exit() {
+    logLifecycle(`[${this.name}] Exit() - 전투 BGM 및 이펙트 해제`, "exit");
+  }
+  Render(ctx) {
+    ctx.save();
+    if (this.shake > 0) {
+      ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    }
+    ctx.fillStyle = "#3f121d";
+    ctx.fillRect(0, 0, 620, 380);
+
+    // Hero side
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(110, 170, 50, 50);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`HERO HP: ${gameState.hp}`, 135, 155);
+
+    // Enemy side
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(470, 195, 36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(`BOSS HP: ${this.enemyHp} / 60`, 470, 145);
+
+    ctx.fillStyle = "#fca5a5";
+    ctx.font = "13px monospace";
+    ctx.fillText("전투 승리 시 자동으로 HonorScene으로 전환됩니다", 310, 320);
+    ctx.restore();
+  }
+}
+
+class HonorScene extends Scene {
+  constructor(manager) {
+    super("HonorScene", manager);
+    this.particles = [];
+  }
+  Enter() {
+    this.ticks = 0;
+    this.particles = Array.from({ length: 35 }, () => ({
+      x: Math.random() * 620,
+      y: Math.random() * 380,
+      vy: 30 + Math.random() * 60,
+      size: 3 + Math.random() * 4
+    }));
+    logLifecycle(`[${this.name}] Enter() - 명예의 전당 랭킹 로드 (현재 점수: ${gameState.score})`, "enter");
+    setControls([
+      { label: "다시 모험하기 (FieldScene)", cls: "btn-primary", fn: () => this.manager.changeScene("FieldScene") },
+      { label: "점수 초기화", fn: () => { gameState.score = 0; logLifecycle(`[${this.name}] 점수 리셋 완료`, "info"); } },
+      { label: "타이틀로 (TitleScene)", fn: () => this.manager.changeScene("TitleScene") }
+    ]);
+  }
+  Update(dt) {
+    this.ticks++;
+    for (const p of this.particles) {
+      p.y += p.vy * dt;
+      if (p.y > 380) { p.y = 0; p.x = Math.random() * 620; }
+    }
+  }
+  Exit() {
+    logLifecycle(`[${this.name}] Exit() - 명예의 전당 UI 언로드`, "exit");
+  }
+  Render(ctx) {
+    ctx.fillStyle = "#2e1065";
+    ctx.fillRect(0, 0, 620, 380);
+
+    ctx.fillStyle = "#fbbf24";
+    for (const p of this.particles) {
+      ctx.fillRect(p.x, p.y, p.size, p.size);
+    }
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "bold 28px sans-serif";
+    ctx.fillText("HALL OF HONOR", 310, 110);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText(`현재 누적 명예 점수: ${gameState.score} PTS`, 310, 175);
+
+    ctx.fillStyle = "#c4b5fd";
+    ctx.font = "14px monospace";
+    ctx.fillText(gameState.score > 0 ? "칭호: 전설의 몬스터 슬레이어" : "칭호: 견습 모험가 (전투에서 승리해보세요!)", 310, 220);
+  }
+}
+
+// ==========================================
+// 3. SceneManager (State Machine Controller)
+// ==========================================
+class SceneManager {
+  constructor() {
+    this.scenes = {
+      TitleScene: new TitleScene(this),
+      FieldScene: new FieldScene(this),
+      BattleScene: new BattleScene(this),
+      HonorScene: new HonorScene(this)
+    };
+    this.currentScene = null;
+  }
+  changeScene(sceneName) {
+    if (this.currentScene) {
+      this.currentScene.Exit();
+    }
+    this.currentScene = this.scenes[sceneName];
+    document.querySelectorAll(".tab-btn").forEach(btn => btn.classList.remove("active"));
+    document.getElementById(`tab-${sceneName}`).classList.add("active");
+    document.getElementById("uiSceneName").textContent = sceneName;
+    this.currentScene.Enter();
+  }
+  update(dt) {
+    if (this.currentScene) {
+      this.currentScene.Update(dt);
+      document.getElementById("uiTickCount").textContent = this.currentScene.ticks;
+    }
+  }
+  render(ctx) {
+    if (this.currentScene) {
+      this.currentScene.Render(ctx);
+    }
+  }
+}
+
+// ==========================================
+// 4. Runtime Loop & UI Helpers
+// ==========================================
+const gameState = { hp: 100, score: 0 };
+const keys = {};
+window.addEventListener("keydown", e => keys[e.key] = true);
+window.addEventListener("keyup", e => keys[e.key] = false);
+
+function logLifecycle(msg, type = "update") {
+  const box = document.getElementById("logBox");
+  const line = document.createElement("div");
+  line.className = `log-${type}`;
+  const time = new Date().toLocaleTimeString("ko-KR", { hour12: false });
+  line.textContent = `[${time}] ${msg}`;
+  box.prepend(line);
+}
+
+function setControls(buttons) {
+  const container = document.getElementById("sceneControls");
+  container.innerHTML = "";
+  buttons.forEach(b => {
+    const btn = document.createElement("button");
+    btn.className = `action-btn ${b.cls || ""}`;
+    btn.textContent = b.label;
+    btn.onclick = b.fn;
+    container.appendChild(btn);
+  });
+}
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const sceneManager = new SceneManager();
+sceneManager.changeScene("TitleScene");
+
+let lastTime = performance.now();
+function gameLoop(now) {
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+
+  sceneManager.update(dt);
+  sceneManager.render(ctx);
+
+  document.getElementById("uiHp").textContent = `${gameState.hp} / 100`;
+  document.getElementById("uiScore").textContent = `${gameState.score} pts`;
+
+  requestAnimationFrame(gameLoop);
+}
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
