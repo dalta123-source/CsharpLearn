@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Sonic Escape Puzzle v6 - SAT + Rope & Yellow Slider</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    width: 960px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 16px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-bottom: none;
+    border-radius: 10px 10px 0 0;
+  }
+  .title-group h1 { font-size: 16px; font-weight: 700; color: #58a6ff; }
+  .title-group p { font-size: 12px; color: #8b949e; margin-top: 2px; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  button {
+    background: #21262d;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button:hover { background: #30363d; color: #fff; }
+  button.active { background: #1f6feb; border-color: #58a6ff; color: #fff; }
+  button.primary { background: #238636; border-color: #2ea043; color: #fff; }
+  button.primary:hover { background: #2ea043; }
+  canvas {
+    background: #090c10;
+    border: 1px solid #30363d;
+    border-radius: 0 0 10px 10px;
+    display: block;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.6);
+  }
+  .legend {
+    width: 960px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 10px;
+    font-size: 11px;
+    color: #8b949e;
+    justify-content: center;
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .line-icon { width: 16px; height: 3px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-group">
+    <h1 id="stageTitle">STAGE 1 / 7 : 기초 음파 연쇄</h1>
+    <p id="stageDesc">발사대에서 마우스를 드래그해 공을 던지세요. 빨간 스위치가 모두 초록불이 되면 문이 열립니다.</p>
+  </div>
+  <div class="controls">
+    <span id="ballsLeft" style="font-size:12px; color:#f0883e; font-weight:700; margin-right:6px;">남은 공: 3</span>
+    <button id="btnHitbox" class="active" onclick="toggleHitbox()">SAT 충돌범위 (H)</button>
+    <button onclick="resetStage()">다시하기 (R)</button>
+    <button onclick="prevStage()">◀ 이전</button>
+    <button onclick="nextStage()">다음 ▶</button>
+  </div>
+</header>
+
+<canvas id="gameCanvas" width="960" height="560"></canvas>
+
+<div class="legend">
+  <div class="legend-item"><span class="dot" style="background:#38bdf8;"></span>음파 장치(연쇄 파동)</div>
+  <div class="legend-item"><span class="dot" style="background:#ef4444;"></span>빨간 스위치 → <span class="dot" style="background:#22c55e;"></span>초록불</div>
+  <div class="legend-item"><span class="line-icon" style="background:#94a3b8;"></span>방음 철벽(SAT)</div>
+  <div class="legend-item"><span class="line-icon" style="border-top:2px dashed #38bdf8;"></span>철망 벽(음파 투과)</div>
+  <div class="legend-item"><span class="line-icon" style="background:#facc15;"></span>회전벽</div>
+  <div class="legend-item"><span class="dot" style="background:#a855f7;"></span>보라 중력 원</div>
+  <div class="legend-item"><span class="line-icon" style="background:#22c55e;"></span>녹색 거울벽(반대 분신)</div>
+  <div class="legend-item"><span class="dot" style="background:#ffffff; border:1px solid #94a3b8;"></span>하얀 원(로프 고정)</div>
+  <div class="legend-item"><span class="line-icon" style="background:#fde047;"></span>노란 슬라이더 레일</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let showHitbox = true;
+let currentStageIdx = 0;
+let isDragging = false;
+let dragStart = { x: 0, y: 0 };
+let dragCurr = { x: 0, y: 0 };
+let stageCleared = false;
+let clearTimer = 0;
+
+// Physics constants
+const SUBSTEPS = 6;
+const BALL_RADIUS = 11;
+const MAX_LAUNCH_SPEED = 15.5;
+
+// Game entities
+let launcher = { x: 100, y: 460 };
+let maxBalls = 3;
+let ballsUsed = 0;
+let balls = [];
+let walls = [];
+let sonicNodes = [];
+let switches = [];
+let waves = [];
+let gravityWells = [];
+let whiteAnchors = [];
+let yellowSliders = [];
+let door = { x: 880, y: 220, w: 26, h: 110, open: false, openProgress: 0 };
+let satDebugContacts = [];
+
+const STAGES = [
+  {
+    title: "STAGE 1 / 7 : 기초 음파 연쇄",
+    desc: "철망 벽은 공을 막지만 음파는 통과시킵니다. 파란 음파 장치를 연쇄 작동시켜 스위치를 켜세요.",
+    launcher: { x: 110, y: 450 },
+    maxBalls: 3,
+    door: { x: 890, y: 220, w: 24, h: 110 },
+    walls: [
+      { x: 480, y: 280, w: 22, h: 560, angle: 0, omega: 0, type: 'mesh' },
+      { x: 280, y: 180, w: 180, h: 20, angle: 0.35, omega: 0, type: 'solid' }
+    ],
+    sonicNodes: [
+      { x: 350, y: 410, r: 18, waveRadius: 175, cooldown: 0 },
+      { x: 430, y: 280, r: 18, waveRadius: 185, cooldown: 0 },
+      { x: 560, y: 280, r: 18, waveRadius: 185, cooldown: 0 }
+    ],
+    switches: [
+      { x: 700, y: 280, r: 16, active: false }
+    ],
+    gravityWells: [],
+    whiteAnchors: [],
+    yellowSliders: []
+  },
+  {
+    title: "STAGE 2 / 7 : 회전하는 방음벽 (SAT 충돌)",
+    desc: "회전하는 노란 테두리 벽의 각속도를 이용해 공을 위쪽 음파 장치로 튕겨 보내세요.",
+    launcher: { x: 110, y: 460 },
+    maxBalls: 4,
+    door: { x: 890, y: 120, w: 24, h: 110 },
+    walls: [
+      { x: 450, y: 310, w: 210, h: 20, angle: 0, omega: 0.022, type: 'solid' },
+      { x: 660, y: 280, w: 20, h: 560, angle: 0, omega: 0, type: 'mesh' },
+      { x: 320, y: 130, w: 200, h: 18, angle: -0.25, omega: 0, type: 'solid' }
+    ],
+    sonicNodes: [
+      { x: 580, y: 140, r: 18, waveRadius: 195, cooldown: 0 }
+    ],
+    switches: [
+      { x: 740, y: 175, r: 16, active: false }
+    ],
+    gravityWells: [],
+    whiteAnchors: [],
+    yellowSliders: []
+  },
+  {
+    title: "STAGE 3 / 7 : 보라색 중력 원 & 다중 공 충돌",
+    desc: "보라색 원이 공을 끌어당깁니다. 공끼리 부딪혀 궤도를 꺾어 위아래 스위치를 동시에 켜세요.",
+    launcher: { x: 100, y: 280 },
+    maxBalls: 5,
+    door: { x: 890, y: 225, w: 24, h: 110 },
+    walls: [
+      { x: 650, y: 280, w: 20, h: 560, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    sonicNodes: [
+      { x: 570, y: 130, r: 18, waveRadius: 180, cooldown: 0 },
+      { x: 570, y: 430, r: 18, waveRadius: 180, cooldown: 0 }
+    ],
+    switches: [
+      { x: 720, y: 130, r: 16, active: false },
+      { x: 720, y: 430, r: 16, active: false }
+    ],
+    gravityWells: [
+      { x: 370, y: 280, r: 24, pullRadius: 175, strength: 0.26 }
+    ],
+    whiteAnchors: [],
+    yellowSliders: []
+  },
+  {
+    title: "STAGE 4 / 7 : 녹색 거울 벽과 점선 분신",
+    desc: "녹색 벽에 부딪히면 공이 녹색으로 변하고, 반대편에 정반대로 움직이는 점선 분신 공이 생깁니다.",
+    launcher: { x: 120, y: 450 },
+    maxBalls: 4,
+    door: { x: 890, y: 225, w: 24, h: 110 },
+    walls: [
+      { x: 480, y: 280, w: 20, h: 560, angle: 0, omega: 0, type: 'green' },
+      { x: 260, y: 220, w: 180, h: 18, angle: 0.3, omega: 0, type: 'solid' }
+    ],
+    sonicNodes: [
+      { x: 660, y: 390, r: 18, waveRadius: 190, cooldown: 0 }
+    ],
+    switches: [
+      { x: 210, y: 110, r: 16, active: false },
+      { x: 770, y: 280, r: 16, active: false }
+    ],
+    gravityWells: [],
+    whiteAnchors: [],
+    yellowSliders: []
+  },
+  {
+    title: "STAGE 5 / 7 : 하얀 원 로프 고정 기믹",
+    desc: "하얀 원에 공이 닿으면 공이 붙으면서 쭉 늘어나 로프 형태로 고정되어 스위치나 음파 장치를 건드립니다.",
+    launcher: { x: 110, y: 450 },
+    maxBalls: 4,
+    door: { x: 890, y: 225, w: 24, h: 110 },
+    walls: [
+      { x: 640, y: 280, w: 20, h: 560, angle: 0, omega: 0, type: 'mesh' },
+      { x: 320, y: 150, w: 220, h: 18, angle: 0.15, omega: 0, type: 'solid' }
+    ],
+    sonicNodes: [
+      { x: 560, y: 360, r: 18, waveRadius: 185, cooldown: 0 }
+    ],
+    switches: [
+      { x: 730, y: 360, r: 16, active: false }
+    ],
+    gravityWells: [],
+    whiteAnchors: [
+      { x: 360, y: 310, r: 18, maxRopeLen: 210 }
+    ],
+    yellowSliders: []
+  },
+  {
+    title: "STAGE 6 / 7 : 노란 선 슬라이더 레일",
+    desc: "노란 선 아래쪽에 공이 닿으면 레일에 고정된 채 아래로 쭉 미끄러져 내려가 하단 기믹을 작동시킵니다.",
+    launcher: { x: 110, y: 150 },
+    maxBalls: 4,
+    door: { x: 890, y: 360, w: 24, h: 110 },
+    walls: [
+      { x: 480, y: 230, w: 20, h: 460, angle: 0, omega: 0, type: 'solid' },
+      { x: 700, y: 280, w: 20, h: 560, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    sonicNodes: [
+      { x: 620, y: 460, r: 18, waveRadius: 185, cooldown: 0 }
+    ],
+    switches: [
+      { x: 780, y: 430, r: 16, active: false }
+    ],
+    gravityWells: [],
+    whiteAnchors: [],
+    yellowSliders: [
+      { x1: 240, y1: 180, x2: 430, y2: 490, speed: 5.5 }
+    ]
+  },
+  {
+    title: "STAGE 7 / 7 : 마스터 복합 방탈출",
+    desc: "하얀 원 로프, 노란 슬라이더, 녹색 거울 벽, 보라 중력 원을 모두 활용해 세 개의 스위치를 여세요!",
+    launcher: { x: 95, y: 260 },
+    maxBalls: 6,
+    door: { x: 895, y: 225, w: 24, h: 110 },
+    walls: [
+      { x: 520, y: 280, w: 18, h: 560, angle: 0, omega: 0, type: 'green' },
+      { x: 730, y: 280, w: 18, h: 560, angle: 0, omega: 0, type: 'mesh' },
+      { x: 360, y: 140, w: 150, h: 16, angle: 0, omega: -0.025, type: 'solid' }
+    ],
+    sonicNodes: [
+      { x: 430, y: 475, r: 18, waveRadius: 170, cooldown: 0 },
+      { x: 660, y: 280, r: 18, waveRadius: 185, cooldown: 0 }
+    ],
+    switches: [
+      { x: 810, y: 140, r: 16, active: false },
+      { x: 810, y: 280, r: 16, active: false },
+      { x: 810, y: 420, r: 16, active: false }
+    ],
+    gravityWells: [
+      { x: 250, y: 170, r: 20, pullRadius: 135, strength: 0.22 }
+    ],
+    whiteAnchors: [
+      { x: 615, y: 140, r: 16, maxRopeLen: 165 }
+    ],
+    yellowSliders: [
+      { x1: 190, y1: 310, x2: 370, y2: 485, speed: 5.2 }
+    ]
+  }
+];
+
+function loadStage(idx) {
+  currentStageIdx = (idx + STAGES.length) % STAGES.length;
+  const s = STAGES[currentStageIdx];
+  document.getElementById('stageTitle').textContent = s.title;
+  document.getElementById('stageDesc').textContent = s.desc;
+
+  launcher = { ...s.launcher };
+  maxBalls = s.maxBalls;
+  ballsUsed = 0;
+  balls = [];
+  waves = [];
+  satDebugContacts = [];
+  stageCleared = false;
+  clearTimer = 0;
+
+  walls = s.walls.map(w => ({ ...w }));
+  sonicNodes = s.sonicNodes.map(n => ({ ...n, cooldown: 0 }));
+  switches = s.switches.map(sw => ({ ...sw, active: false }));
+  gravityWells = s.gravityWells.map(g => ({ ...g }));
+  whiteAnchors = s.whiteAnchors.map(a => ({ ...a }));
+  yellowSliders = s.yellowSliders.map(sl => ({ ...sl }));
+  door = { ...s.door, open: false, openProgress: 0 };
+
+  updateUI();
+}
+
+function updateUI() {
+  document.getElementById('ballsLeft').textContent = `남은 공: ${maxBalls - ballsUsed}`;
+}
+
+function toggleHitbox() {
+  showHitbox = !showHitbox;
+  document.getElementById('btnHitbox').classList.toggle('active', showHitbox);
+}
+
+function resetStage() { loadStage(currentStageIdx); }
+function nextStage() { loadStage(currentStageIdx + 1); }
+function prevStage() { loadStage(currentStageIdx - 1); }
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'h' || e.key === 'H') toggleHitbox();
+  if (e.key === 'r' || e.key === 'R') resetStage();
+});
+
+canvas.addEventListener('mousedown', e => {
+  if (stageCleared || ballsUsed >= maxBalls) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (Math.hypot(mx - launcher.x, my - launcher.y) <= 75) {
+    isDragging = true;
+    dragStart = { x: launcher.x, y: launcher.y };
+    dragCurr = { x: mx, y: my };
+  }
+});
+
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const rect = canvas.getBoundingClientRect();
+  dragCurr = {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+});
+
+window.addEventListener('mouseup', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  const dx = dragStart.x - dragCurr.x;
+  const dy = dragStart.y - dragCurr.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 10) {
+    const power = Math.min(dist * 0.13, MAX_LAUNCH_SPEED);
+    const angle = Math.atan2(dy, dx);
+    balls.push({
+      x: launcher.x,
+      y: launcher.y,
+      vx: Math.cos(angle) * power,
+      vy: Math.sin(angle) * power,
+      r: BALL_RADIUS,
+      color: '#ffffff',
+      isGhost: false,
+      mirrorWall: null,
+      parentBall: null,
+      ropeState: null,   // { anchor, dirX, dirY, currentLen, maxLen, fixed }
+      sliderState: null  // { slider, t, speed, done }
+    });
+    ballsUsed++;
+    updateUI();
+  }
+});
+
+// Helper: OBB vertices and axes for SAT
+function getOBBData(wall) {
+  const cos = Math.cos(wall.angle);
+  const sin = Math.sin(wall.angle);
+  const hw = wall.w / 2;
+  const hh = wall.h / 2;
+  const localCorners = [
+    { x: -hw, y: -hh },
+    { x:  hw, y: -hh },
+    { x:  hw, y:  hh },
+    { x: -hw, y:  hh }
+  ];
+  const vertices = localCorners.map(c => ({
+    x: wall.x + c.x * cos - c.y * sin,
+    y: wall.y + c.x * sin + c.y * cos
+  }));
+  const axes = [
+    { x: cos, y: sin },
+    { x: -sin, y: cos }
+  ];
+  return { vertices, axes };
+}
+
+// SAT Circle vs OBB collision detection
+function satCircleVsOBB(circle, wall) {
+  const { vertices, axes } = getOBBData(wall);
+  let minOverlap = Infinity;
+  let smallestAxis = null;
+
+  // Find closest vertex on OBB to circle center for Voronoi region axis
+  let closestVertex = vertices[0];
+  let minVertDistSq = Infinity;
+  for (const v of vertices) {
+    const dSq = (v.x - circle.x) ** 2 + (v.y - circle.y) ** 2;
+    if (dSq < minVertDistSq) {
+      minVertDistSq = dSq;
+      closestVertex = v;
+    }
+  }
+
+  const testAxes = [...axes];
+  const vAxisX = circle.x - closestVertex.x;
+  const vAxisY = circle.y - closestVertex.y;
+  const vLen = Math.hypot(vAxisX, vAxisY);
+  if (vLen > 1e-6) {
+    testAxes.push({ x: vAxisX / vLen, y: vAxisY / vLen });
+  }
+
+  for (const axis of testAxes) {
+    let minBox = Infinity, maxBox = -Infinity;
+    for (const v of vertices) {
+      const proj = v.x * axis.x + v.y * axis.y;
+      if (proj < minBox) minBox = proj;
+      if (proj > maxBox) maxBox = proj;
+    }
+
+    const centerProj = circle.x * axis.x + circle.y * axis.y;
+    const minCircle = centerProj - circle.r;
+    const maxCircle = centerProj + circle.r;
+
+    if (maxBox < minCircle || maxCircle < minBox) {
+      return null; // Separating axis found
+    }
+
+    const overlap = Math.min(maxBox, maxCircle) - Math.max(minBox, minCircle);
+    if (overlap < minOverlap) {
+      minOverlap = overlap;
+      smallestAxis = { x: axis.x, y: axis.y };
+    }
+  }
+
+  // Ensure normal points from wall toward circle
+  const dirX = circle.x - wall.x;
+  const dirY = circle.y - wall.y;
+  if (dirX * smallestAxis.x + dirY * smallestAxis.y < 0) {
+    smallestAxis.x = -smallestAxis.x;
+    smallestAxis.y = -smallestAxis.y;
+  }
+
+  return {
+    normal: smallestAxis,
+    depth: minOverlap,
+    contactPoint: {
+      x: circle.x - smallestAxis.x * circle.r,
+      y: circle.y - smallestAxis.y * circle.r
+    }
+  };
+}
+
+function reflectPointAcrossWall(px, py, wall) {
+  const cos = Math.cos(wall.angle);
+  const sin = Math.sin(wall.angle);
+  // Wall normal along local X axis
+  const nx = cos;
+  const ny = sin;
+  const dx = px - wall.x;
+  const dy = py - wall.y;
+  const distAlongNormal = dx * nx + dy * ny;
+  return {
+    x: px - 2 * distAlongNormal * nx,
+    y: py - 2 * distAlongNormal * ny
+  };
+}
+
+function triggerSonicWave(x, y, maxRadius, sourceId) {
+  waves.push({
+    x,
+    y,
+    r: 12,
+    maxR: maxRadius,
+    speed: 4.5,
+    alpha: 1,
+    triggeredIds: new Set([sourceId])
+  });
+}
+
+function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+  const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+  if (l2 === 0) return { dist: Math.hypot(px - x1, py - y1), t: 0, projX: x1, projY: y1 };
+  let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  const projX = x1 + t * (x2 - x1);
+  const projY = y1 + t * (y2 - y1);
+  return { dist: Math.hypot(px - projX, py - projY), t, projX, projY };
+}
+
+function segmentIntersectsOBB(x1, y1, x2, y2, wall) {
+  // Sample points along segment for fast, reliable wall blocking of sonic waves
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    const hit = satCircleVsOBB({ x: px, y: py, r: 2 }, wall);
+    if (hit) return true;
+  }
+  return false;
+}
+
+function updatePhysics() {
+  const dt = 1 / SUBSTEPS;
+
+  // Rotate walls
+  for (const w of walls) {
+    if (w.omega) {
+      w.angle += w.omega;
+    }
+  }
+
+  // Cooldowns on sonic nodes
+  for (const node of sonicNodes) {
+    if (node.cooldown > 0) node.cooldown--;
+  }
+
+  for (let step = 0; step < SUBSTEPS; step++) {
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+
+      // Ghost balls mirror their parent ball in opposite direction across the green wall
+      if (b.isGhost && b.parentBall && b.mirrorWall) {
+        const p = b.parentBall;
+        const mirroredPos = reflectPointAcrossWall(p.x, p.y, b.mirrorWall);
+        b.x = mirroredPos.x;
+        b.y = mirroredPos.y;
+        b.vx = -p.vx;
+        b.vy = -p.vy;
+        continue;
+      }
+
+      // 1. White Anchor Rope State: attached to white circle, stretches out into a fixed rope
+      if (b.ropeState) {
+        const rs = b.ropeState;
+        if (!rs.fixed) {
+          rs.currentLen += 7.5 * dt;
+          if (rs.currentLen >= rs.maxLen) {
+            rs.currentLen = rs.maxLen;
+            rs.fixed = true;
+          }
+          b.x = rs.anchor.x + rs.dirX * rs.currentLen;
+          b.y = rs.anchor.y + rs.dirY * rs.currentLen;
+          b.vx = rs.dirX * 7.5;
+          b.vy = rs.dirY * 7.5;
+        } else {
+          b.vx = 0;
+          b.vy = 0;
+        }
+        continue;
+      }
+
+      // 2. Yellow Line Slider State: ball attaches to bottom side of yellow rail and slides down
+      if (b.sliderState) {
+        const ss = b.sliderState;
+        const sl = ss.slider;
+        const dx = sl.x2 - sl.x1;
+        const dy = sl.y2 - sl.y1;
+        const len = Math.hypot(dx, dy);
+        const ux = dx / len;
+        const uy = dy / len;
+        // Normal pointing to the bottom side of the yellow line
+        let nx = -uy;
+        let ny = ux;
+        if (ny < 0) { nx = -nx; ny = -ny; }
+
+        if (!ss.done) {
+          ss.t += (ss.speed * dt) / len;
+          if (ss.t >= 1) {
+            ss.t = 1;
+            ss.done = true;
+            // Release slightly downward at end of slider
+            b.vx = ux * ss.speed * 0.85;
+            b.vy = uy * ss.speed * 0.85;
+            b.sliderState = null;
+          } else {
+            b.x = sl.x1 + dx * ss.t + nx * (b.r + 3);
+            b.y = sl.y1 + dy * ss.t + ny * (b.r + 3);
+            b.vx = ux * ss.speed;
+            b.vy = uy * ss.speed;
+          }
+        }
+        continue;
+      }
+
+      // Gravity wells attraction
+      for (const g of gravityWells) {
+        const dx = g.x - b.x;
+        const dy = g.y - b.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < g.pullRadius && dist > g.r * 0.6) {
+          const force = (g.strength * (1 - dist / g.pullRadius)) * dt * 2.2;
+          b.vx += (dx / dist) * force;
+          b.vy += (dy / dist) * force;
+        }
+      }
+
+      // Slight air drag
+      b.vx *= Math.pow(0.9985, dt);
+      b.vy *= Math.pow(0.9985, dt);
+
+      // Integrate position
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      // Canvas boundary bounce
+      if (b.x - b.r < 0) { b.x = b.r; b.vx = Math.abs(b.vx) * 0.92; }
+      if (b.x + b.r > canvas.width) { b.x = canvas.width - b.r; b.vx = -Math.abs(b.vx) * 0.92; }
+      if (b.y - b.r < 0) { b.y = b.r; b.vy = Math.abs(b.vy) * 0.92; }
+      if (b.y + b.r > canvas.height) { b.y = canvas.height - b.r; b.vy = -Math.abs(b.vy) * 0.92; }
+
+      // Check collision with White Anchors (attaches and stretches into rope)
+      for (const anchor of whiteAnchors) {
+        const dx = b.x - anchor.x;
+        const dy = b.y - anchor.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= b.r + anchor.r) {
+          const speed = Math.hypot(b.vx, b.vy);
+          let dirX = speed > 0.1 ? b.vx / speed : dx / (dist || 1);
+          let dirY = speed > 0.1 ? b.vy / speed : dy / (dist || 1);
+          b.ropeState = {
+            anchor,
+            dirX,
+            dirY,
+            currentLen: anchor.r + b.r,
+            maxLen: anchor.maxRopeLen || 190,
+            fixed: false
+          };
+          break;
+        }
+      }
+      if (b.ropeState) continue;
+
+      // Check collision with Yellow Sliders (attaches underneath and slides down)
+      for (const sl of yellowSliders) {
+        const res = pointToSegmentDist(b.x, b.y, sl.x1, sl.y1, sl.x2, sl.y2);
+        if (res.dist <= b.r + 5) {
+          b.sliderState = {
+            slider: sl,
+            t: res.t,
+            speed: sl.speed || 5.0,
+            done: false
+          };
+          break;
+        }
+      }
+      if (b.sliderState) continue;
+
+      // SAT Wall Collisions
+      for (const w of walls) {
+        const hit = satCircleVsOBB(b, w);
+        if (hit) {
+          // Separate ball using MTV
+          b.x += hit.normal.x * hit.depth;
+          b.y += hit.normal.y * hit.depth;
+
+          // Calculate wall surface tangential velocity at contact point (for rotating walls)
+          const rx = hit.contactPoint.x - w.x;
+          const ry = hit.contactPoint.y - w.y;
+          const wallVelX = -w.omega * ry;
+          const wallVelY =  w.omega * rx;
+
+          const relVx = b.vx - wallVelX;
+          const relVy = b.vy - wallVelY;
+          const velAlongNormal = relVx * hit.normal.x + relVy * hit.normal.y;
+
+          if (velAlongNormal < 0) {
+            const restitution = 0.92;
+            const impulse = -(1 + restitution) * velAlongNormal;
+            b.vx += impulse * hit.normal.x;
+            b.vy += impulse * hit.normal.y;
+
+            if (step === 0) {
+              satDebugContacts.push({
+                x: hit.contactPoint.x,
+                y: hit.contactPoint.y,
+                nx: hit.normal.x,
+                ny: hit.normal.y,
+                life: 35
+              });
+            }
+
+            // Green mirror wall effect: turn ball green & spawn dashed mirror clone on opposite side
+            if (w.type === 'green' && b.color !== '#22c55e') {
+              b.color = '#22c55e';
+              const mirroredPos = reflectPointAcrossWall(b.x, b.y, w);
+              balls.push({
+                x: mirroredPos.x,
+                y: mirroredPos.y,
+                vx: -b.vx,
+                vy: -b.vy,
+                r: b.r,
+                color: '#22c55e',
+                isGhost: true,
+                mirrorWall: w,
+                parentBall: b,
+                ropeState: null,
+                sliderState: null
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Ball-to-Ball Elastic Collisions (solid balls bounce off each other)
+    for (let i = 0; i < balls.length; i++) {
+      for (let j = i + 1; j < balls.length; j++) {
+        const b1 = balls[i];
+        const b2 = balls[j];
+        if (b1.isGhost || b2.isGhost) continue;
+        if ((b1.ropeState && b1.ropeState.fixed) && (b2.ropeState && b2.ropeState.fixed)) continue;
+
+        const dx = b2.x - b1.x;
+        const dy = b2.y - b1.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = b1.r + b2.r;
+
+        if (dist < minDist && dist > 1e-5) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = minDist - dist;
+
+          const b1Static = Boolean(b1.ropeState && b1.ropeState.fixed);
+          const b2Static = Boolean(b2.ropeState && b2.ropeState.fixed);
+
+          if (!b1Static && !b2Static) {
+            b1.x -= nx * overlap * 0.5;
+            b1.y -= ny * overlap * 0.5;
+            b2.x += nx * overlap * 0.5;
+            b2.y += ny * overlap * 0.5;
+          } else if (b1Static) {
+            b2.x += nx * overlap;
+            b2.y += ny * overlap;
+          } else {
+            b1.x -= nx * overlap;
+            b1.y -= ny * overlap;
+          }
+
+          const rvx = b2.vx - b1.vx;
+          const rvy = b2.vy - b1.vy;
+          const velAlongNormal = rvx * nx + rvy * ny;
+
+          if (velAlongNormal < 0) {
+            const restitution = 0.95;
+            const impulse = -(1 + restitution) * velAlongNormal;
+            if (!b1Static && !b2Static) {
+              b1.vx -= impulse * 0.5 * nx;
+              b1.vy -= impulse * 0.5 * ny;
+              b2.vx += impulse * 0.5 * nx;
+              b2.vy += impulse * 0.5 * ny;
+            } else if (b1Static) {
+              b2.vx += impulse * nx;
+              b2.vy += impulse * ny;
+            } else {
+              b1.vx -= impulse * nx;
+              b1.vy -= impulse * ny;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Check Ball interactions with Sonic Nodes & Switches (works for solid, ghost, rope, and slider balls)
+  for (const b of balls) {
+    sonicNodes.forEach((node, idx) => {
+      if (node.cooldown === 0 && Math.hypot(b.x - node.x, b.y - node.y) <= b.r + node.r) {
+        node.cooldown = 45;
+        triggerSonicWave(node.x, node.y, node.waveRadius, idx);
+      }
+    });
+
+    for (const sw of switches) {
+      if (!sw.active && Math.hypot(b.x - sw.x, b.y - sw.y) <= b.r + sw.r) {
+        sw.active = true;
+      }
+    }
+  }
+
+  // Update Expanding Sonic Waves & Chain Reactions
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const wv = waves[i];
+    wv.r += wv.speed;
+    wv.alpha = Math.max(0, 1 - wv.r / wv.maxR);
+
+    // Chain trigger other sonic nodes
+    sonicNodes.forEach((node, idx) => {
+      if (!wv.triggeredIds.has(idx) && node.cooldown === 0) {
+        const d = Math.hypot(wv.x - node.x, wv.y - node.y);
+        if (d <= wv.r + node.r) {
+          // Check if blocked by solid/green walls (mesh walls allow sonic waves!)
+          const blocked = walls.some(wall =>
+            (wall.type === 'solid' || wall.type === 'green') &&
+            segmentIntersectsOBB(wv.x, wv.y, node.x, node.y, wall)
+          );
+          if (!blocked) {
+            wv.triggeredIds.add(idx);
+            node.cooldown = 45;
+            triggerSonicWave(node.x, node.y, node.waveRadius, idx);
+          }
+        }
+      }
+    });
+
+    // Trigger switches within wave radius
+    for (const sw of switches) {
+      if (!sw.active) {
+        const d = Math.hypot(wv.x - sw.x, wv.y - sw.y);
+        if (d <= wv.r + sw.r) {
+          const blocked = walls.some(wall =>
+            (wall.type === 'solid' || wall.type === 'green') &&
+            segmentIntersectsOBB(wv.x, wv.y, sw.x, sw.y, wall)
+          );
+          if (!blocked) {
+            sw.active = true;
+          }
+        }
+      }
+    }
+
+    if (wv.r >= wv.maxR) {
+      waves.splice(i, 1);
+    }
+  }
+
+  // Update debug contacts
+  for (let i = satDebugContacts.length - 1; i >= 0; i--) {
+    satDebugContacts[i].life--;
+    if (satDebugContacts[i].life <= 0) satDebugContacts.splice(i, 1);
+  }
+
+  // Check Door & Win Condition
+  const allActive = switches.length > 0 && switches.every(sw => sw.active);
+  if (allActive) {
+    door.open = true;
+    door.openProgress = Math.min(1, door.openProgress + 0.04);
+    if (!stageCleared) {
+      stageCleared = true;
+    }
+  }
+  if (stageCleared) {
+    clearTimer++;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle grid background
+  ctx.strokeStyle = '#131922';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  // 1. Gravity Wells
+  for (const g of gravityWells) {
+    const grad = ctx.createRadialGradient(g.x, g.y, g.r * 0.2, g.x, g.y, g.pullRadius);
+    grad.addColorStop(0, 'rgba(168, 85, 247, 0.35)');
+    grad.addColorStop(1, 'rgba(168, 85, 247, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, g.pullRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (showHitbox) {
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, g.pullRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#a855f7';
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f3e8ff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // 2. Yellow Line Sliders
+  for (const sl of yellowSliders) {
+    ctx.save();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sl.x1, sl.y1);
+    ctx.lineTo(sl.x2, sl.y2);
+    ctx.stroke();
+
+    // Direction chevron / arrow indicator along bottom side
+    const midX = (sl.x1 + sl.x2) / 2;
+    const midY = (sl.y1 + sl.y2) / 2;
+    const ang = Math.atan2(sl.y2 - sl.y1, sl.x2 - sl.x1);
+    ctx.translate(midX, midY);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(10, 12);
+    ctx.lineTo(-6, 7);
+    ctx.lineTo(-6, 17);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    if (showHitbox) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1);
+      ctx.lineTo(sl.x2, sl.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 3. White Anchors (Rope Spawners)
+  for (const a of whiteAnchors) {
+    if (showHitbox) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.maxRopeLen || 190, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Walls (Solid, Rotating, Mesh, Green Mirror)
+  for (const w of walls) {
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.angle);
+
+    if (w.type === 'mesh') {
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    } else if (w.type === 'green') {
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.25)';
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    } else {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.strokeStyle = w.omega !== 0 ? '#facc15' : '#94a3b8';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    }
+
+    // SAT Hitbox & Normal Vectors
+    if (showHitbox) {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-w.w / 2 - 1, -w.h / 2 - 1, w.w + 2, w.h + 2);
+
+      // Face normals in red
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -w.h / 2); ctx.lineTo(0, -w.h / 2 - 16);
+      ctx.moveTo(0,  w.h / 2); ctx.lineTo(0,  w.h / 2 + 16);
+      ctx.moveTo(-w.w / 2, 0); ctx.lineTo(-w.w / 2 - 16, 0);
+      ctx.moveTo( w.w / 2, 0); ctx.lineTo( w.w / 2 + 16, 0);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 5. Sonic Devices
+  for (const node of sonicNodes) {
+    // Always show faint sonic reach dashed circle
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = showHitbox ? 'rgba(56, 189, 248, 0.65)' : 'rgba(56, 189, 248, 0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, node.waveRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = node.cooldown > 0 ? '#7dd3fc' : '#0284c7';
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, node.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Inner speaker ring
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, node.r * 0.45, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 6. Expanding Sonic Waves
+  for (const wv of waves) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(56, 189, 248, ${wv.alpha})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(wv.x, wv.y, wv.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 7. Switches (Red -> Green)
+  for (const sw of switches) {
+    ctx.fillStyle = sw.active ? '#22c55e' : '#ef4444';
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = sw.active ? '#bbf7d0' : '#fecaca';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    if (showHitbox) {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r + 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // 8. Escape Door
+  ctx.save();
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(door.x - 4, door.y - 4, door.w + 8, door.h + 8);
+  const slideOffset = door.openProgress * (door.h - 12);
+  ctx.fillStyle = door.open ? '#22c55e' : '#f97316';
+  ctx.fillRect(door.x, door.y - slideOffset, door.w, door.h);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(door.x, door.y - slideOffset, door.w, door.h);
+  ctx.restore();
+
+  // 9. Launcher
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.arc(launcher.x, launcher.y, 32, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(launcher.x, launcher.y, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Drag Aim Line
+  if (isDragging) {
+    const dx = dragStart.x - dragCurr.x;
+    const dy = dragStart.y - dragCurr.y;
+    const dist = Math.min(Math.hypot(dx, dy), MAX_LAUNCH_SPEED / 0.13);
+    const angle = Math.atan2(dy, dx);
+    const endX = launcher.x + Math.cos(angle) * dist;
+    const endY = launcher.y + Math.sin(angle) * dist;
+
+    ctx.save();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(launcher.x, launcher.y);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 10. Ropes & Balls
+  for (const b of balls) {
+    // Draw stretched rope from White Anchor to Ball
+    if (b.ropeState) {
+      const a = b.ropeState.anchor;
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      // Rope fiber weave pattern
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    if (b.isGhost) {
+      // Dashed outline green clone ball
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    if (showHitbox) {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r + 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 11. SAT Collision Contact Normals
+  if (showHitbox) {
+    for (const c of satDebugContacts) {
+      ctx.save();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x + c.nx * 24, c.y + c.ny * 24);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 12. Stage Clear Overlay
+  if (stageCleared) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.78)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#22c55e';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STAGE CLEAR! 문이 열렸습니다!', canvas.width / 2, canvas.height / 2 - 20);
+
+    ctx.fillStyle = '#e6edf3';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('상단의 [다음 ▶] 버튼을 누르거나 R 키로 다시 도전하세요.', canvas.width / 2, canvas.height / 2 + 22);
+    ctx.restore();
+  }
+}
+
+function loop() {
+  updatePhysics();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loadStage(0);
+loop();
+</script>
+</body>
+</html>

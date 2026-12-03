@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>음파 연쇄 방탈출 게임</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background-color: #12151e;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  header {
+    width: 100%;
+    max-width: 800px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    background: #1e2433;
+    padding: 12px 20px;
+    border-radius: 12px;
+    border: 1px solid #2d3748;
+  }
+  h1 { font-size: 1.2rem; color: #38bdf8; }
+  .stats { display: flex; gap: 16px; align-items: center; font-size: 0.95rem; }
+  .badge { background: #0f172a; padding: 4px 12px; border-radius: 20px; border: 1px solid #334155; }
+  button {
+    background: #3b82f6;
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: background 0.2s;
+  }
+  button:hover { background: #2563eb; }
+  button.secondary { background: #475569; }
+  button.secondary:hover { background: #334155; }
+  #game-container {
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    border: 2px solid #334155;
+  }
+  canvas {
+    display: block;
+    background: #0b0f19;
+    cursor: crosshair;
+  }
+  .controls-bar {
+    width: 100%;
+    max-width: 800px;
+    margin-top: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.85rem;
+    color: #94a3b8;
+    background: #1e2433;
+    padding: 10px 18px;
+    border-radius: 10px;
+  }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(11, 15, 25, 0.85);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    text-align: center;
+  }
+  #overlay h2 { font-size: 2rem; color: #4ade80; }
+  #overlay p { color: #cbd5e1; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🔊 음파 연쇄 방탈출</h1>
+  <div class="stats">
+    <span class="badge" id="stage-label">스테이지 1 / 3</span>
+    <span class="badge" id="balls-label">남은 공: 5</span>
+    <button class="secondary" onclick="resetStage()">다시하기 (R)</button>
+  </div>
+</header>
+
+<div id="game-container">
+  <canvas id="canvas" width="800" height="500"></canvas>
+  <div id="overlay">
+    <h2 id="overlay-title">탈출 성공!</h2>
+    <p id="overlay-desc">모든 스위치에 초록불이 켜져 문이 열렸습니다.</p>
+    <button id="next-btn" onclick="nextStage()">다음 스테이지로</button>
+  </div>
+</div>
+
+<div class="controls-bar">
+  <div class="legend">
+    <div class="legend-item"><span class="dot" style="background:#f8fafc;"></span>투척 공 (드래그 후 발사)</div>
+    <div class="legend-item"><span class="dot" style="background:#ef4444;"></span>빨간 스위치 → 초록불</div>
+    <div class="legend-item"><span class="dot" style="background:#38bdf8;"></span>음파 장치 (파동 연쇄)</div>
+    <div class="legend-item"><span class="dot" style="background:#64748b;"></span>철벽 (음파 차단)</div>
+  </div>
+  <div>마우스 드래그로 조준 및 세기 조절</div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlay-title');
+const overlayDesc = document.getElementById('overlay-desc');
+const nextBtn = document.getElementById('next-btn');
+
+let currentStage = 0;
+let ballsLeft = 5;
+let isDragging = false;
+let dragStart = null;
+let dragCurrent = null;
+let stageCleared = false;
+
+const launcher = { x: 90, y: 410 };
+let balls = [];
+let walls = [];
+let switches = [];
+let sonars = [];
+let ripples = [];
+let door = { x: 740, y: 180, w: 22, h: 140, openProgress: 0 };
+
+const stages = [
+  // Stage 1: 기본 음파 전달
+  {
+    balls: 5,
+    launcher: { x: 90, y: 410 },
+    door: { x: 740, y: 180, w: 22, h: 140 },
+    walls: [
+      { x: 0, y: 0, w: 800, h: 20, blockSound: true },
+      { x: 0, y: 480, w: 800, h: 20, blockSound: true },
+      { x: 0, y: 0, w: 20, h: 500, blockSound: true },
+      { x: 780, y: 0, w: 20, h: 500, blockSound: true },
+      // 스위치를 막는 유리/철벽
+      { x: 520, y: 140, w: 24, h: 240, blockSound: false }
+    ],
+    sonars: [
+      { x: 430, y: 260, r: 22, range: 175, cooldown: 0 }
+    ],
+    switches: [
+      { x: 610, y: 260, r: 20, active: false }
+    ]
+  },
+  // Stage 2: 2단 음파 연쇄
+  {
+    balls: 5,
+    launcher: { x: 85, y: 250 },
+    door: { x: 740, y: 60, w: 22, h: 120 },
+    walls: [
+      { x: 0, y: 0, w: 800, h: 20, blockSound: true },
+      { x: 0, y: 480, w: 800, h: 20, blockSound: true },
+      { x: 0, y: 0, w: 20, h: 500, blockSound: true },
+      { x: 780, y: 0, w: 20, h: 500, blockSound: true },
+      // 공 진입 차단 격벽 (음파는 통과하는 다공성 벽)
+      { x: 360, y: 20, w: 20, h: 310, blockSound: false },
+      { x: 540, y: 160, w: 20, h: 320, blockSound: false }
+    ],
+    sonars: [
+      { x: 270, y: 140, r: 22, range: 165, cooldown: 0 },
+      { x: 450, y: 220, r: 22, range: 175, cooldown: 0 }
+    ],
+    switches: [
+      { x: 450, y: 90, r: 19, active: false },
+      { x: 630, y: 310, r: 19, active: false }
+    ]
+  },
+  // Stage 3: 반사 + 음파 차단벽 우회 연쇄
+  {
+    balls: 6,
+    launcher: { x: 90, y: 420 },
+    door: { x: 740, y: 330, w: 22, h: 130 },
+    walls: [
+      { x: 0, y: 0, w: 800, h: 20, blockSound: true },
+      { x: 0, y: 480, w: 800, h: 20, blockSound: true },
+      { x: 0, y: 0, w: 20, h: 500, blockSound: true },
+      { x: 780, y: 0, w: 20, h: 500, blockSound: true },
+      // 음파 차단 방음벽
+      { x: 260, y: 180, w: 24, h: 300, blockSound: true },
+      // 음파 투과 철망벽
+      { x: 510, y: 20, w: 20, h: 250, blockSound: false },
+      { x: 460, y: 330, w: 220, h: 20, blockSound: true }
+    ],
+    sonars: [
+      { x: 180, y: 120, r: 22, range: 185, cooldown: 0 },
+      { x: 380, y: 110, r: 22, range: 185, cooldown: 0 },
+      { x: 610, y: 160, r: 22, range: 165, cooldown: 0 }
+    ],
+    switches: [
+      { x: 380, y: 270, r: 19, active: false },
+      { x: 610, y: 270, r: 19, active: false }
+    ]
+  }
+];
+
+function loadStage(idx) {
+  const s = stages[idx];
+  currentStage = idx;
+  ballsLeft = s.balls;
+  launcher.x = s.launcher.x;
+  launcher.y = s.launcher.y;
+  door = { ...s.door, openProgress: 0 };
+  walls = s.walls.map(w => ({ ...w }));
+  sonars = s.sonars.map(sn => ({ ...sn, cooldown: 0 }));
+  switches = s.switches.map(sw => ({ ...sw, active: false }));
+  balls = [];
+  ripples = [];
+  stageCleared = false;
+  overlay.style.display = 'none';
+  updateUI();
+}
+
+function resetStage() {
+  loadStage(currentStage);
+}
+
+function nextStage() {
+  if (currentStage + 1 < stages.length) {
+    loadStage(currentStage + 1);
+  } else {
+    loadStage(0);
+  }
+}
+
+function updateUI() {
+  document.getElementById('stage-label').textContent = `스테이지 ${currentStage + 1} / ${stages.length}`;
+  document.getElementById('balls-label').textContent = `남은 공: ${ballsLeft}`;
+}
+
+// 선분 교차 검사 (방음벽이 음파를 막는지 확인)
+function lineIntersectsRect(x1, y1, x2, y2, rect) {
+  const lines = [
+    [rect.x, rect.y, rect.x + rect.w, rect.y],
+    [rect.x + rect.w, rect.y, rect.x + rect.w, rect.y + rect.h],
+    [rect.x + rect.w, rect.y + rect.h, rect.x, rect.y + rect.h],
+    [rect.x, rect.y + rect.h, rect.x, rect.y]
+  ];
+  for (let [x3, y3, x4, y4] of lines) {
+    const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+    if (den === 0) continue;
+    const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+    const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
+  }
+  return false;
+}
+
+function isSoundBlocked(x1, y1, x2, y2) {
+  for (let w of walls) {
+    if (w.blockSound && lineIntersectsRect(x1, y1, x2, y2, w)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function triggerSonar(sonar) {
+  if (sonar.cooldown > 0) return;
+  sonar.cooldown = 45;
+  ripples.push({
+    x: sonar.x,
+    y: sonar.y,
+    radius: sonar.r,
+    maxRadius: sonar.range,
+    triggeredTargets: new Set([sonar])
+  });
+}
+
+function checkAllSwitches() {
+  if (!stageCleared && switches.every(sw => sw.active)) {
+    stageCleared = true;
+    setTimeout(() => {
+      overlay.style.display = 'flex';
+      if (currentStage + 1 < stages.length) {
+        overlayTitle.textContent = `스테이지 ${currentStage + 1} 탈출 성공!`;
+        overlayDesc.textContent = '모든 스위치가 초록불로 바뀌어 탈출구가 열렸습니다.';
+        nextBtn.textContent = '다음 스테이지로';
+      } else {
+        overlayTitle.textContent = '🎉 모든 방 탈출 완료!';
+        overlayDesc.textContent = '음파 연쇄 퍼즐을 모두 정복했습니다.';
+        nextBtn.textContent = '처음부터 다시 플레이';
+      }
+    }, 900);
+  }
+}
+
+// 마우스 입력
+canvas.addEventListener('mousedown', e => {
+  if (stageCleared || ballsLeft <= 0) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (Math.hypot(mx - launcher.x, my - launcher.y) < 70) {
+    isDragging = true;
+    dragStart = { x: launcher.x, y: launcher.y };
+    dragCurrent = { x: mx, y: my };
+  }
+});
+
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const rect = canvas.getBoundingClientRect();
+  dragCurrent = {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+});
+
+window.addEventListener('mouseup', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  const dx = dragStart.x - dragCurrent.x;
+  const dy = dragStart.y - dragCurrent.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 12) {
+    const power = Math.min(dist, 160) * 0.11;
+    const angle = Math.atan2(dy, dx);
+    balls.push({
+      x: launcher.x,
+      y: launcher.y,
+      vx: Math.cos(angle) * power,
+      vy: Math.sin(angle) * power,
+      r: 10,
+      life: 480
+    });
+    ballsLeft--;
+    updateUI();
+  }
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() === 'r') resetStage();
+});
+
+function update() {
+  // 문 열림 애니메이션
+  if (stageCleared && door.openProgress < 1) {
+    door.openProgress = Math.min(1, door.openProgress + 0.03);
+  }
+
+  // 음파 장치 쿨다운
+  for (let sn of sonars) {
+    if (sn.cooldown > 0) sn.cooldown--;
+  }
+
+  // 음파 파동 확산 및 연쇄 판정
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rp = ripples[i];
+    rp.radius += 4.2;
+
+    // 스위치 작동 확인
+    for (let sw of switches) {
+      if (!rp.triggeredTargets.has(sw)) {
+        const d = Math.hypot(sw.x - rp.x, sw.y - rp.y);
+        if (d <= rp.radius + sw.r && !isSoundBlocked(rp.x, rp.y, sw.x, sw.y)) {
+          sw.active = true;
+          rp.triggeredTargets.add(sw);
+          checkAllSwitches();
+        }
+      }
+    }
+
+    // 다른 음파 장치 연쇄 작동 확인
+    for (let sn of sonars) {
+      if (!rp.triggeredTargets.has(sn)) {
+        const d = Math.hypot(sn.x - rp.x, sn.y - rp.y);
+        if (d <= rp.radius + sn.r && !isSoundBlocked(rp.x, rp.y, sn.x, sn.y)) {
+          rp.triggeredTargets.add(sn);
+          triggerSonar(sn);
+        }
+      }
+    }
+
+    if (rp.radius >= rp.maxRadius) {
+      ripples.splice(i, 1);
+    }
+  }
+
+  // 공 물리 업데이트
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i];
+    b.vy += 0.28; // 중력
+    b.vx *= 0.996;
+    b.vy *= 0.996;
+    b.x += b.vx;
+    b.y += b.vy;
+    b.life--;
+
+    // 벽 충돌
+    for (let w of walls) {
+      const closestX = Math.max(w.x, Math.min(b.x, w.x + w.w));
+      const closestY = Math.max(w.y, Math.min(b.y, w.y + w.h));
+      const dx = b.x - closestX;
+      const dy = b.y - closestY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < b.r) {
+        const overlap = b.r - dist;
+        const nx = dist === 0 ? 0 : dx / dist;
+        const ny = dist === 0 ? -1 : dy / dist;
+        b.x += nx * overlap;
+        b.y += ny * overlap;
+
+        const dot = b.vx * nx + b.vy * ny;
+        b.vx = (b.vx - 2 * dot * nx) * 0.78;
+        b.vy = (b.vy - 2 * dot * ny) * 0.78;
+      }
+    }
+
+    // 스위치 직접 충돌
+    for (let sw of switches) {
+      if (Math.hypot(b.x - sw.x, b.y - sw.y) < b.r + sw.r) {
+        sw.active = true;
+        checkAllSwitches();
+      }
+    }
+
+    // 음파 장치 충돌
+    for (let sn of sonars) {
+      const dx = b.x - sn.x;
+      const dy = b.y - sn.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < b.r + sn.r) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        b.x = sn.x + nx * (b.r + sn.r);
+        b.y = sn.y + ny * (b.r + sn.r);
+        const dot = b.vx * nx + b.vy * ny;
+        b.vx = (b.vx - 2 * dot * nx) * 0.8;
+        b.vy = (b.vy - 2 * dot * ny) * 0.8;
+        triggerSonar(sn);
+      }
+    }
+
+    if (b.life <= 0) {
+      balls.splice(i, 1);
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 배경 그리드
+  ctx.strokeStyle = '#151c2c';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  // 음파 장치 유효 범위 가이드 (점선)
+  for (let sn of sonars) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sn.x, sn.y, sn.range, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.setLineDash([5, 5]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 확산 중인 음파 파동
+  for (let rp of ripples) {
+    const alpha = 1 - rp.radius / rp.maxRadius;
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // 벽 그리기
+  for (let w of walls) {
+    if (w.blockSound) {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+    } else {
+      // 음파 통과 철망 벽
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(w.x, w.y, w.w, w.h);
+      ctx.setLineDash([]);
+    }
+  }
+
+  // 탈출 문 그리기
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(door.x - 4, door.y - 4, door.w + 8, door.h + 8);
+  const openOffset = door.h * door.openProgress;
+  ctx.fillStyle = stageCleared ? '#22c55e' : '#eab308';
+  ctx.fillRect(door.x, door.y, door.w, Math.max(0, door.h - openOffset));
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('EXIT', door.x - 3, door.y - 10);
+
+  // 스위치 그리기
+  for (let sw of switches) {
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r + 5, 0, Math.PI * 2);
+    ctx.fillStyle = sw.active ? 'rgba(34, 197, 94, 0.25)' : 'rgba(239, 68, 68, 0.25)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.fillStyle = sw.active ? '#22c55e' : '#ef4444';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // 음파 장치 그리기
+  for (let sn of sonars) {
+    ctx.beginPath();
+    ctx.arc(sn.x, sn.y, sn.r, 0, Math.PI * 2);
+    ctx.fillStyle = sn.cooldown > 0 ? '#0284c7' : '#0ea5e9';
+    ctx.fill();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // 스피커 아이콘 표시
+    ctx.beginPath();
+    ctx.arc(sn.x, sn.y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+  }
+
+  // 발사대 영역
+  ctx.beginPath();
+  ctx.arc(launcher.x, launcher.y, 28, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  if (ballsLeft > 0 && !stageCleared) {
+    ctx.beginPath();
+    ctx.arc(launcher.x, launcher.y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+  }
+
+  // 조준선 그리기
+  if (isDragging && dragStart && dragCurrent) {
+    const dx = dragStart.x - dragCurrent.x;
+    const dy = dragStart.y - dragCurrent.y;
+    const dist = Math.min(Math.hypot(dx, dy), 160);
+    const angle = Math.atan2(dy, dx);
+
+    ctx.beginPath();
+    ctx.moveTo(launcher.x, launcher.y);
+    ctx.lineTo(launcher.x + Math.cos(angle) * dist, launcher.y + Math.sin(angle) * dist);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 날아가는 공 그리기
+  for (let b of balls) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loadStage(0);
+loop();
+</script>
+</body>
+</html>

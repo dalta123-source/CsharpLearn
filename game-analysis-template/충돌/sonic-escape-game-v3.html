@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonic Escape - SAT Collision & Hitbox Visualizer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background-color: #0f172a;
+    color: #f8fafc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+  .header {
+    width: 900px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    background: #1e293b;
+    border-radius: 10px 10px 0 0;
+    border-bottom: 1px solid #334155;
+  }
+  .title-group h1 {
+    font-size: 18px;
+    font-weight: 700;
+    color: #38bdf8;
+  }
+  .title-group p {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-top: 2px;
+  }
+  .controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  button {
+    background: #334155;
+    color: #f1f5f9;
+    border: 1px solid #475569;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button:hover { background: #475569; }
+  button.active {
+    background: #eab308;
+    color: #0f172a;
+    border-color: #facc15;
+  }
+  button.primary {
+    background: #0284c7;
+    border-color: #0ea5e9;
+  }
+  button.primary:hover { background: #0369a1; }
+  canvas {
+    background: #0b1120;
+    display: block;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+    border-radius: 0 0 10px 10px;
+    cursor: crosshair;
+  }
+  .legend {
+    width: 900px;
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10px;
+    font-size: 12px;
+    color: #94a3b8;
+    padding: 0 4px;
+  }
+  .legend-items { display: flex; gap: 16px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .box { width: 12px; height: 10px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="title-group">
+    <h1 id="stageTitle">STAGE 1 / 3 — SAT 충돌 & 음파 연쇄</h1>
+    <p id="stageDesc">공을 드래그해 던져 음파 장치를 작동시키고 빨간 스위치를 초록불로 바꾸세요.</p>
+  </div>
+  <div class="controls">
+    <button id="toggleHitboxBtn" class="active" onclick="toggleHitbox()">SAT 충돌범위 & 법선 (H)</button>
+    <button onclick="resetStage()">다시 던지기 (R)</button>
+    <button id="nextStageBtn" class="primary" style="display:none;" onclick="nextStage()">다음 스테이지 ➔</button>
+  </div>
+</div>
+
+<canvas id="gameCanvas" width="900" height="540"></canvas>
+
+<div class="legend">
+  <div class="legend-items">
+    <span class="legend-item"><span class="dot" style="background:#ef4444;"></span>빨간 스위치</span>
+    <span class="legend-item"><span class="dot" style="background:#22c55e;"></span>초록 스위치(작동)</span>
+    <span class="legend-item"><span class="dot" style="background:#38bdf8;"></span>음파 장치</span>
+    <span class="legend-item"><span class="box" style="background:#64748b;"></span>방음 철벽(SAT 회전 다각형)</span>
+    <span class="legend-item"><span class="box" style="border:1px dashed #38bdf8;"></span>철망 벽(공 막음 / 음파 투과)</span>
+    <span class="legend-item"><span class="box" style="border:1px solid #facc15;"></span>SAT 충돌체 & 분리축 법선</span>
+  </div>
+  <div>조작: 발사대에서 드래그 후 놓기 | R: 초기화 | H: SAT 히트박스 토글</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let currentStageIdx = 0;
+let showHitboxes = true;
+let isDragging = false;
+let dragStart = { x: 0, y: 0 };
+let dragCurrent = { x: 0, y: 0 };
+let stageCleared = false;
+
+// SAT (Separating Axis Theorem) Vector & Polygon Math Utilities
+const Vec = {
+  add: (a, b) => ({ x: a.x + b.x, y: a.y + b.y }),
+  sub: (a, b) => ({ x: a.x - b.x, y: a.y - b.y }),
+  scale: (v, s) => ({ x: v.x * s, y: v.y * s }),
+  dot: (a, b) => a.x * b.x + a.y * b.y,
+  lenSq: (v) => v.x * v.x + v.y * v.y,
+  len: (v) => Math.hypot(v.x, v.y),
+  norm: (v) => {
+    const l = Math.hypot(v.x, v.y);
+    return l > 0 ? { x: v.x / l, y: v.y / l } : { x: 0, y: 0 };
+  },
+  perp: (v) => ({ x: -v.y, y: v.x })
+};
+
+function createOBBVertices(cx, cy, w, h, angleDeg = 0) {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const hw = w / 2;
+  const hh = h / 2;
+  const local = [
+    { x: -hw, y: -hh },
+    { x: hw, y: -hh },
+    { x: hw, y: hh },
+    { x: -hw, y: hh }
+  ];
+  return local.map(p => ({
+    x: cx + p.x * cos - p.y * sin,
+    y: cy + p.x * sin + p.y * cos
+  }));
+}
+
+function getPolygonAxes(vertices) {
+  const axes = [];
+  for (let i = 0; i < vertices.length; i++) {
+    const p1 = vertices[i];
+    const p2 = vertices[(i + 1) % vertices.length];
+    const edge = Vec.sub(p2, p1);
+    axes.push(Vec.norm(Vec.perp(edge)));
+  }
+  return axes;
+}
+
+function projectPolygon(vertices, axis) {
+  let min = Vec.dot(vertices[0], axis);
+  let max = min;
+  for (let i = 1; i < vertices.length; i++) {
+    const p = Vec.dot(vertices[i], axis);
+    if (p < min) min = p;
+    if (p > max) max = p;
+  }
+  return { min, max };
+}
+
+function projectCircle(center, radius, axis) {
+  const cProj = Vec.dot(center, axis);
+  return { min: cProj - radius, max: cProj + radius };
+}
+
+// SAT Circle vs Convex Polygon Collision Detection
+function satCirclePolygon(circle, vertices) {
+  let minOverlap = Infinity;
+  let smallestAxis = null;
+
+  // 1. Polygon edge normals as candidate separating axes
+  const axes = getPolygonAxes(vertices);
+
+  // 2. Plus the axis from circle center to the closest polygon vertex (Voronoi vertex region)
+  let closestVertex = vertices[0];
+  let minDistSq = Vec.lenSq(Vec.sub(circle, vertices[0]));
+  for (let i = 1; i < vertices.length; i++) {
+    const dSq = Vec.lenSq(Vec.sub(circle, vertices[i]));
+    if (dSq < minDistSq) {
+      minDistSq = dSq;
+      closestVertex = vertices[i];
+    }
+  }
+  const vertexAxis = Vec.norm(Vec.sub(closestVertex, circle));
+  if (Vec.lenSq(vertexAxis) > 0) {
+    axes.push(vertexAxis);
+  }
+
+  // Test all candidate axes for separation
+  for (const axis of axes) {
+    const polyProj = projectPolygon(vertices, axis);
+    const circProj = projectCircle(circle, circle.r, axis);
+
+    if (polyProj.max <= circProj.min || circProj.max <= polyProj.min) {
+      return null; // Separating axis found -> No collision
+    }
+
+    const overlap = Math.min(polyProj.max - circProj.min, circProj.max - polyProj.min);
+    if (overlap < minOverlap) {
+      minOverlap = overlap;
+      smallestAxis = axis;
+    }
+  }
+
+  // Ensure normal points from polygon center toward circle center
+  let polyCenter = { x: 0, y: 0 };
+  for (const v of vertices) {
+    polyCenter.x += v.x;
+    polyCenter.y += v.y;
+  }
+  polyCenter.x /= vertices.length;
+  polyCenter.y /= vertices.length;
+
+  const centerDir = Vec.sub(circle, polyCenter);
+  if (Vec.dot(centerDir, smallestAxis) < 0) {
+    smallestAxis = Vec.scale(smallestAxis, -1);
+  }
+
+  return {
+    collided: true,
+    normal: smallestAxis,
+    depth: minOverlap,
+    axes: axes
+  };
+}
+
+// SAT Circle vs Circle Collision Detection
+function satCircleCircle(c1, c2) {
+  const diff = Vec.sub(c1, c2);
+  const dist = Vec.len(diff);
+  const minDist = c1.r + c2.r;
+  if (dist >= minDist) return null;
+  const normal = dist > 0 ? Vec.scale(diff, 1 / dist) : { x: 1, y: 0 };
+  return {
+    collided: true,
+    normal,
+    depth: minDist - dist
+  };
+}
+
+const stages = [
+  {
+    title: "STAGE 1 / 3 — 회전 반사판 & 음파 연쇄",
+    desc: "기울어진 방음벽(SAT 다각형)에 공을 튕겨 음파 장치를 작동시키고 스위치를 켜세요.",
+    launcher: { x: 110, y: 420 },
+    door: { x: 840, y: 120, w: 24, h: 110 },
+    walls: [
+      // Outer boundary walls
+      { cx: 450, cy: 10, w: 900, h: 20, angle: 0, type: 'solid' },
+      { cx: 450, cy: 530, w: 900, h: 20, angle: 0, type: 'solid' },
+      { cx: 10, cy: 270, w: 20, h: 540, angle: 0, type: 'solid' },
+      { cx: 890, cy: 270, w: 20, h: 540, angle: 0, type: 'solid' },
+      // Angled SAT deflector wall
+      { cx: 330, cy: 140, w: 180, h: 22, angle: 32, type: 'solid' },
+      // Mesh wall blocking ball but passing sonic waves
+      { cx: 560, cy: 330, w: 20, h: 380, angle: 0, type: 'mesh' },
+      { cx: 690, cy: 150, w: 260, h: 20, angle: 0, type: 'solid' }
+    ],
+    emitters: [
+      { id: 'e1', x: 440, y: 360, r: 22, waveRadius: 185, triggered: false, cooldown: 0 },
+      { id: 'e2', x: 630, y: 310, r: 22, waveRadius: 175, triggered: false, cooldown: 0 }
+    ],
+    switches: [
+      { id: 's1', x: 760, y: 240, r: 18, active: false }
+    ]
+  },
+  {
+    title: "STAGE 2 / 3 — 다중 각도 SAT 도탄 퍼즐",
+    desc: "두 개의 기울어진 벽을 이용해 좁은 틈으로 공을 보내 연쇄 음파를 일으키세요.",
+    launcher: { x: 100, y: 270 },
+    door: { x: 840, y: 380, w: 24, h: 110 },
+    walls: [
+      { cx: 450, cy: 10, w: 900, h: 20, angle: 0, type: 'solid' },
+      { cx: 450, cy: 530, w: 900, h: 20, angle: 0, type: 'solid' },
+      { cx: 10, cy: 270, w: 20, h: 540, angle: 0, type: 'solid' },
+      { cx: 890, cy: 270, w: 20, h: 540, angle: 0, type: 'solid' },
+      // Angled SAT walls
+      { cx: 300, cy: 110, w: 170, h: 20, angle: 28, type: 'solid' },
+      { cx: 300, cy: 430, w: 170, h: 20, angle: -28, type: 'solid' },
+      { cx: 520, cy: 270, w: 24, h: 250, angle: 15, type: 'solid' },
+      { cx: 680, cy: 360, w: 20, h: 320, angle: 0, type: 'mesh' }
+    ],
+    emitters: [
+      { id: 'e1', x: 430, y: 120, r: 22, waveRadius: 170, triggered: false, cooldown: 0 },
+      { id: 'e2', x: 590, y: 150, r: 22, waveRadius: 180, triggered: false, cooldown: 0 },
+      { id: 'e3', x: 610, y: 360, r: 22, waveRadius: 170, triggered: false, cooldown: 0 }
+    ],
+    switches: [
+      { id: 's1', x: 760, y: 280, r: 18, active: false },
+      { id: 's2', x: 760, y: 450, r: 18, active: false }
+    ]
+  },
+  {
+    title: "STAGE 3 / 3 — 정밀 반사와 삼중 연쇄",
+    desc: "회전 장애물 사이를 돌파해 3개의 음파 장치를 연쇄 폭발시켜 모든 스위치를 켜세요.",
+    launcher: { x: 95, y: 450 },
+    door: { x: 840, y: 90, w: 24, h: 110 },
+    walls: [
+      { cx: 450, cy: 10, w: 900, h: 20, angle: 0, type: 'solid' },
+      { cx: 450, cy: 530, w: 900, h: 20, angle: 0, type: 'solid' },
+      { cx: 10, cy: 270, w: 20, h: 540, angle: 0, type: 'solid' },
+      { cx: 890, cy: 270, w: 20, h: 540, angle: 0, type: 'solid' },
+      { cx: 250, cy: 240, w: 190, h: 22, angle: -40, type: 'solid' },
+      { cx: 460, cy: 360, w: 180, h: 22, angle: 35, type: 'solid' },
+      { cx: 620, cy: 200, w: 20, h: 360, angle: 0, type: 'mesh' },
+      { cx: 750, cy: 260, w: 220, h: 20, angle: -18, type: 'solid' }
+    ],
+    emitters: [
+      { id: 'e1', x: 350, y: 430, r: 22, waveRadius: 175, triggered: false, cooldown: 0 },
+      { id: 'e2', x: 520, y: 230, r: 22, waveRadius: 185, triggered: false, cooldown: 0 },
+      { id: 'e3', x: 680, y: 150, r: 22, waveRadius: 165, triggered: false, cooldown: 0 }
+    ],
+    switches: [
+      { id: 's1', x: 780, y: 150, r: 18, active: false },
+      { id: 's2', x: 750, y: 380, r: 18, active: false }
+    ]
+  }
+];
+
+let ball = null;
+let walls = [];
+let emitters = [];
+let switches = [];
+let waves = [];
+let recentContacts = []; // For visualizing SAT collision normals & penetration depth
+
+function loadStage(idx) {
+  currentStageIdx = idx;
+  stageCleared = false;
+  document.getElementById('nextStageBtn').style.display = 'none';
+  const s = stages[idx];
+  document.getElementById('stageTitle').textContent = s.title;
+  document.getElementById('stageDesc').textContent = s.desc;
+
+  ball = {
+    x: s.launcher.x,
+    y: s.launcher.y,
+    vx: 0,
+    vy: 0,
+    r: 13,
+    launched: false
+  };
+
+  walls = s.walls.map(w => ({
+    ...w,
+    vertices: createOBBVertices(w.cx, w.cy, w.w, w.h, w.angle)
+  }));
+
+  emitters = s.emitters.map(e => ({ ...e, triggered: false, cooldown: 0 }));
+  switches = s.switches.map(sw => ({ ...sw, active: false }));
+  waves = [];
+  recentContacts = [];
+}
+
+function resetStage() {
+  loadStage(currentStageIdx);
+}
+
+function nextStage() {
+  loadStage((currentStageIdx + 1) % stages.length);
+}
+
+function toggleHitbox() {
+  showHitboxes = !showHitboxes;
+  const btn = document.getElementById('toggleHitboxBtn');
+  btn.classList.toggle('active', showHitboxes);
+}
+
+function triggerEmitter(emitter) {
+  if (emitter.triggered) return;
+  emitter.triggered = true;
+  waves.push({
+    x: emitter.x,
+    y: emitter.y,
+    r: emitter.r,
+    maxR: emitter.waveRadius,
+    speed: 260,
+    alpha: 1
+  });
+}
+
+// Segment intersection for line-of-sight blocking of sonic waves by solid walls
+function segmentsIntersect(a, b, c, d) {
+  const ccw = (p1, p2, p3) => (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
+  return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+}
+
+function isWaveBlocked(origin, target) {
+  for (const w of walls) {
+    if (w.type !== 'solid') continue;
+    const verts = w.vertices;
+    for (let i = 0; i < verts.length; i++) {
+      const p1 = verts[i];
+      const p2 = verts[(i + 1) % verts.length];
+      if (segmentsIntersect(origin, target, p1, p2)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function update(dt) {
+  // Fade SAT contact normal visualizers
+  for (let i = recentContacts.length - 1; i >= 0; i--) {
+    recentContacts[i].life -= dt;
+    if (recentContacts[i].life <= 0) recentContacts.splice(i, 1);
+  }
+
+  // Update active sonic waves
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i];
+    w.r += w.speed * dt;
+    w.alpha = Math.max(0, 1 - w.r / w.maxR);
+
+    // Chain trigger other emitters
+    for (const other of emitters) {
+      if (!other.triggered) {
+        const dist = Math.hypot(other.x - w.x, other.y - w.y);
+        if (dist <= w.r + other.r && !isWaveBlocked(w, other)) {
+          triggerEmitter(other);
+        }
+      }
+    }
+
+    // Activate switches
+    for (const sw of switches) {
+      if (!sw.active) {
+        const dist = Math.hypot(sw.x - w.x, sw.y - w.y);
+        if (dist <= w.r + sw.r && !isWaveBlocked(w, sw)) {
+          sw.active = true;
+        }
+      }
+    }
+
+    if (w.r >= w.maxR) {
+      waves.splice(i, 1);
+    }
+  }
+
+  // Sub-stepped physics + SAT collision resolution
+  if (ball && ball.launched) {
+    const subSteps = 6;
+    const subDt = dt / subSteps;
+
+    for (let step = 0; step < subSteps; step++) {
+      ball.x += ball.vx * subDt;
+      ball.y += ball.vy * subDt;
+
+      // Slight air friction
+      ball.vx *= Math.pow(0.985, subDt);
+      ball.vy *= Math.pow(0.985, subDt);
+
+      // SAT Collision against all polygon walls (solid & mesh)
+      for (const w of walls) {
+        const res = satCirclePolygon(ball, w.vertices);
+        if (res && res.collided) {
+          // Positional correction along SAT Minimum Translation Vector (MTV)
+          ball.x += res.normal.x * res.depth;
+          ball.y += res.normal.y * res.depth;
+
+          // Velocity reflection across SAT collision normal
+          const vn = Vec.dot({ x: ball.vx, y: ball.vy }, res.normal);
+          if (vn < 0) {
+            const restitution = 0.88;
+            ball.vx -= (1 + restitution) * vn * res.normal.x;
+            ball.vy -= (1 + restitution) * vn * res.normal.y;
+
+            recentContacts.push({
+              x: ball.x - res.normal.x * ball.r,
+              y: ball.y - res.normal.y * ball.r,
+              normal: res.normal,
+              life: 1.2
+            });
+          }
+        }
+      }
+
+      // SAT Circle-vs-Circle Collision with Sonic Emitters
+      for (const em of emitters) {
+        const res = satCircleCircle(ball, em);
+        if (res && res.collided) {
+          ball.x += res.normal.x * res.depth;
+          ball.y += res.normal.y * res.depth;
+          const vn = Vec.dot({ x: ball.vx, y: ball.vy }, res.normal);
+          if (vn < 0) {
+            ball.vx -= 1.85 * vn * res.normal.x;
+            ball.vy -= 1.85 * vn * res.normal.y;
+          }
+          triggerEmitter(em);
+        }
+      }
+
+      // SAT Circle-vs-Circle Collision with Switches
+      for (const sw of switches) {
+        const res = satCircleCircle(ball, sw);
+        if (res && res.collided) {
+          ball.x += res.normal.x * res.depth;
+          ball.y += res.normal.y * res.depth;
+          const vn = Vec.dot({ x: ball.vx, y: ball.vy }, res.normal);
+          if (vn < 0) {
+            ball.vx -= 1.85 * vn * res.normal.x;
+            ball.vy -= 1.85 * vn * res.normal.y;
+          }
+          sw.active = true;
+        }
+      }
+    }
+  }
+
+  // Check stage clear condition
+  if (!stageCleared && switches.every(sw => sw.active)) {
+    stageCleared = true;
+    document.getElementById('nextStageBtn').style.display = 'inline-block';
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle grid background
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 45) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 45) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  const s = stages[currentStageIdx];
+
+  // Draw Exit Door
+  const door = s.door;
+  ctx.save();
+  ctx.fillStyle = stageCleared ? '#22c55e' : '#991b1b';
+  ctx.strokeStyle = stageCleared ? '#86efac' : '#f87171';
+  ctx.lineWidth = 2;
+  ctx.fillRect(door.x, door.y, door.w, door.h);
+  ctx.strokeRect(door.x, door.y, door.w, door.h);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(stageCleared ? 'OPEN' : 'LOCK', door.x + door.w / 2, door.y + door.h / 2 + 4);
+  ctx.restore();
+
+  // Draw Launcher Base
+  ctx.beginPath();
+  ctx.arc(s.launcher.x, s.launcher.y, 24, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+  ctx.fill();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Draw Walls (SAT Polygons)
+  for (const w of walls) {
+    ctx.save();
+    ctx.beginPath();
+    w.vertices.forEach((v, i) => {
+      if (i === 0) ctx.moveTo(v.x, v.y);
+      else ctx.lineTo(v.x, v.y);
+    });
+    ctx.closePath();
+
+    if (w.type === 'solid') {
+      ctx.fillStyle = '#475569';
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      ctx.fill();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // SAT Polygon Hitbox & Edge Normal Vectors
+    if (showHitboxes) {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Draw outward SAT separating axis normals on inner obstacles
+      if (w.cx > 30 && w.cx < 870 && w.cy > 30 && w.cy < 510) {
+        for (let i = 0; i < w.vertices.length; i++) {
+          const p1 = w.vertices[i];
+          const p2 = w.vertices[(i + 1) % w.vertices.length];
+          const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+          const edge = Vec.sub(p2, p1);
+          const n = Vec.norm(Vec.perp(edge));
+          ctx.beginPath();
+          ctx.moveTo(mid.x, mid.y);
+          ctx.lineTo(mid.x + n.x * 14, mid.y + n.y * 14);
+          ctx.strokeStyle = '#f43f5e';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // Draw Sonic Emitters & Max Wave Radius
+  for (const em of emitters) {
+    // Always show subtle wave radius preview, brighter when hitboxes toggled
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(em.x, em.y, em.waveRadius, 0, Math.PI * 2);
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = showHitboxes ? 'rgba(56, 189, 248, 0.55)' : 'rgba(56, 189, 248, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (showHitboxes) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '11px monospace';
+      ctx.fillText(`R=${em.waveRadius}px`, em.x + 8, em.y - em.waveRadius + 14);
+    }
+
+    // Emitter core
+    ctx.beginPath();
+    ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+    ctx.fillStyle = em.triggered ? '#0284c7' : '#0f172a';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = em.triggered ? '#7dd3fc' : '#38bdf8';
+    ctx.stroke();
+
+    // SAT Circle Hitbox
+    if (showHitboxes) {
+      ctx.beginPath();
+      ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Draw Expanding Sonic Waves
+  for (const w of waves) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(56, 189, 248, ${w.alpha})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw Switches
+  for (const sw of switches) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.fillStyle = sw.active ? '#22c55e' : '#ef4444';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = sw.active ? '#bbf7d0' : '#fecaca';
+    ctx.stroke();
+
+    if (showHitboxes) {
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Draw Aiming Line when dragging
+  if (isDragging && !ball.launched) {
+    const pull = Vec.sub(dragStart, dragCurrent);
+    const maxPull = 160;
+    const len = Math.min(Vec.len(pull), maxPull);
+    const dir = Vec.norm(pull);
+    const target = Vec.add(ball, Vec.scale(dir, len));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ball.x, ball.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw Ball
+  if (ball) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+
+    if (showHitboxes) {
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Draw Recent SAT Collision Contact Normals
+  if (showHitboxes) {
+    for (const c of recentContacts) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, c.life);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x + c.normal.x * 32, c.y + c.normal.y * 32);
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Stage Clear Banner
+  if (stageCleared) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(260, 215, 380, 100);
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(260, 215, 380, 100);
+
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STAGE CLEAR! 문이 열렸습니다', 450, 258);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '13px sans-serif';
+    ctx.fillText('상단의 [다음 스테이지] 버튼을 눌러 계속하세요.', 450, 288);
+    ctx.restore();
+  }
+}
+
+// Mouse / Pointer Events
+canvas.addEventListener('mousedown', (e) => {
+  if (!ball || ball.launched || stageCleared) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (Math.hypot(mx - ball.x, my - ball.y) <= 45) {
+    isDragging = true;
+    dragStart = { x: ball.x, y: ball.y };
+    dragCurrent = { x: mx, y: my };
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const rect = canvas.getBoundingClientRect();
+  dragCurrent = {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top
+  };
+});
+
+window.addEventListener('mouseup', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  const pull = Vec.sub(dragStart, dragCurrent);
+  const len = Math.min(Vec.len(pull), 160);
+  if (len > 12) {
+    const dir = Vec.norm(pull);
+    const power = len * 5.8;
+    ball.vx = dir.x * power;
+    ball.vy = dir.y * power;
+    ball.launched = true;
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'r' || e.key === 'R') resetStage();
+  if (e.key === 'h' || e.key === 'H') toggleHitbox();
+});
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loadStage(0);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

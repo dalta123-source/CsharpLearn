@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>음파 방탈출 퍼즐 v7 (로프 진자 & SAT 엔진)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  .header {
+    width: 960px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 10px 10px 0 0;
+  }
+  .title-group h1 { font-size: 18px; color: #58a6ff; }
+  .title-group p { font-size: 12px; color: #8b949e; margin-top: 2px; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  button {
+    background: #21262d;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  button:hover { background: #30363d; border-color: #8b949e; }
+  button.active { background: #1f6feb; color: #fff; border-color: #388bfd; }
+  button.primary { background: #238636; color: #fff; border-color: #2ea043; }
+  button.primary:hover { background: #2ea043; }
+  canvas {
+    background: #090c10;
+    border-left: 1px solid #30363d;
+    border-right: 1px solid #30363d;
+    display: block;
+    cursor: crosshair;
+  }
+  .footer {
+    width: 960px;
+    padding: 10px 16px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 0 0 10px 10px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="title-group">
+    <h1 id="stageTitle">STAGE 1 / 7</h1>
+    <p id="stageDesc">발사대를 드래그해 공을 던지세요.</p>
+  </div>
+  <div class="controls">
+    <button id="prevBtn">◀ 이전</button>
+    <button id="nextBtn">다음 ▶</button>
+    <button id="hitboxBtn">충돌 범위 표시 (H)</button>
+    <button id="resetBtn" class="primary">초기화 (R)</button>
+  </div>
+</div>
+
+<canvas id="gameCanvas" width="960" height="540"></canvas>
+
+<div class="footer">
+  <div class="legend">
+    <span><i class="dot" style="background:#38bdf8;"></i>음파장치</span>
+    <span><i class="dot" style="background:#ef4444;"></i>스위치</span>
+    <span><i class="dot" style="background:#a855f7;"></i>중력원</span>
+    <span><i class="dot" style="background:#22c55e;"></i>녹색거울벽</span>
+    <span><i class="dot" style="background:#ffffff;"></i>로프원(진자)</span>
+    <span><i class="dot" style="background:#facc15;"></i>노란슬라이더</span>
+  </div>
+  <div id="ammoInfo">남은 공: 3</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let currentStage = 0;
+let showHitbox = false;
+let stageCleared = false;
+let clearTimer = 0;
+
+let balls = [];
+let clones = [];
+let waves = [];
+let satDebugNormals = [];
+let dragging = false;
+let dragCurrent = { x: 0, y: 0 };
+
+const GRAVITY = 0.22;
+const FRICTION = 0.996;
+const RESTITUTION = 0.82;
+
+const stages = [
+  {
+    title: "STAGE 1 / 7 : 기초 음파 연쇄",
+    desc: "공으로 파란 음파 장치를 맞춰 철망 너머 스위치를 초록불로 바꾸세요.",
+    launcher: { x: 110, y: 420 },
+    ammo: 3,
+    door: { x: 870, y: 380, w: 28, h: 120 },
+    walls: [
+      { x: 480, y: 270, w: 24, h: 540, angle: 0, omega: 0, type: 'mesh' },
+      { x: 480, y: 120, w: 24, h: 240, angle: 0, omega: 0, type: 'solid' }
+    ],
+    emitters: [
+      { x: 340, y: 260, r: 18, waveRadius: 195, cooldown: 0 },
+      { x: 580, y: 310, r: 18, waveRadius: 210, cooldown: 0 }
+    ],
+    switches: [
+      { x: 750, y: 420, r: 18, active: false }
+    ],
+    gravities: [],
+    ropes: [],
+    sliders: []
+  },
+  {
+    title: "STAGE 2 / 7 : 회전 방음벽과 SAT 반사",
+    desc: "회전하는 방음벽의 각도를 이용해 음파 장치로 공을 튕겨 넣으세요.",
+    launcher: { x: 110, y: 430 },
+    ammo: 4,
+    door: { x: 870, y: 120, w: 28, h: 120 },
+    walls: [
+      { x: 430, y: 270, w: 220, h: 22, angle: 0.3, omega: 0.018, type: 'solid' },
+      { x: 680, y: 300, w: 20, h: 480, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    emitters: [
+      { x: 560, y: 140, r: 18, waveRadius: 210, cooldown: 0 },
+      { x: 610, y: 390, r: 18, waveRadius: 220, cooldown: 0 }
+    ],
+    switches: [
+      { x: 790, y: 430, r: 18, active: false }
+    ],
+    gravities: [],
+    ropes: [],
+    sliders: []
+  },
+  {
+    title: "STAGE 3 / 7 : 보라색 중력 원 궤도",
+    desc: "보라색 중력 원이 공을 끌어당겨 궤도를 휘게 만듭니다.",
+    launcher: { x: 100, y: 440 },
+    ammo: 4,
+    door: { x: 870, y: 380, w: 28, h: 120 },
+    walls: [
+      { x: 470, y: 360, w: 26, h: 360, angle: 0, omega: 0, type: 'solid' },
+      { x: 680, y: 270, w: 20, h: 540, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    emitters: [
+      { x: 600, y: 170, r: 18, waveRadius: 225, cooldown: 0 }
+    ],
+    switches: [
+      { x: 780, y: 250, r: 18, active: false },
+      { x: 780, y: 440, r: 18, active: false }
+    ],
+    gravities: [
+      { x: 370, y: 190, r: 22, pullRadius: 190, strength: 0.42 }
+    ],
+    ropes: [],
+    sliders: []
+  },
+  {
+    title: "STAGE 4 / 7 : 녹색 거울 벽과 점선 분신",
+    desc: "녹색 벽에 부딪히면 공이 녹색이 되고 반대편에 정반대로 움직이는 점선 분신이 생깁니다.",
+    launcher: { x: 150, y: 430 },
+    ammo: 4,
+    door: { x: 870, y: 380, w: 28, h: 120 },
+    walls: [
+      { x: 480, y: 270, w: 24, h: 540, angle: 0, omega: 0, type: 'green' }
+    ],
+    emitters: [
+      { x: 240, y: 150, r: 18, waveRadius: 200, cooldown: 0 },
+      { x: 720, y: 390, r: 18, waveRadius: 200, cooldown: 0 }
+    ],
+    switches: [
+      { x: 180, y: 260, r: 18, active: false },
+      { x: 790, y: 260, r: 18, active: false }
+    ],
+    gravities: [],
+    ropes: [],
+    sliders: []
+  },
+  {
+    title: "STAGE 5 / 7 : 하얀 원 로프 진자 운동",
+    desc: "하얀 원에 공이 닿으면 고정되지 않고 로프 반경 내에서 진자처럼 스윙합니다!",
+    launcher: { x: 110, y: 320 },
+    ammo: 4,
+    door: { x: 870, y: 380, w: 28, h: 120 },
+    walls: [
+      { x: 480, y: 410, w: 26, h: 260, angle: 0, omega: 0, type: 'solid' },
+      { x: 700, y: 270, w: 20, h: 540, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    emitters: [
+      { x: 610, y: 360, r: 18, waveRadius: 215, cooldown: 0 }
+    ],
+    switches: [
+      { x: 800, y: 430, r: 18, active: false }
+    ],
+    gravities: [],
+    ropes: [
+      { x: 480, y: 150, r: 20, maxLen: 210 }
+    ],
+    sliders: []
+  },
+  {
+    title: "STAGE 6 / 7 : 노란 선 슬라이더 레일",
+    desc: "노란 선에 공이 닿으면 아래쪽 면에 붙어 슬라이더처럼 쭉 미끄러져 내려갑니다.",
+    launcher: { x: 100, y: 220 },
+    ammo: 4,
+    door: { x: 870, y: 380, w: 28, h: 120 },
+    walls: [
+      { x: 670, y: 270, w: 20, h: 540, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    emitters: [
+      { x: 580, y: 430, r: 18, waveRadius: 220, cooldown: 0 }
+    ],
+    switches: [
+      { x: 790, y: 440, r: 18, active: false }
+    ],
+    gravities: [],
+    ropes: [],
+    sliders: [
+      { x1: 230, y1: 180, x2: 560, y2: 390, speed: 6.5 }
+    ]
+  },
+  {
+    title: "STAGE 7 / 7 : 마스터 복합 실험실",
+    desc: "로프 진자, 슬라이더, 중력원, 녹색 거울벽을 모두 활용해 3개의 스위치를 켜세요!",
+    launcher: { x: 100, y: 430 },
+    ammo: 6,
+    door: { x: 870, y: 380, w: 28, h: 120 },
+    walls: [
+      { x: 520, y: 270, w: 22, h: 540, angle: 0, omega: 0, type: 'green' },
+      { x: 750, y: 270, w: 18, h: 540, angle: 0, omega: 0, type: 'mesh' }
+    ],
+    emitters: [
+      { x: 660, y: 430, r: 18, waveRadius: 210, cooldown: 0 },
+      { x: 660, y: 160, r: 18, waveRadius: 210, cooldown: 0 }
+    ],
+    switches: [
+      { x: 180, y: 150, r: 18, active: false },
+      { x: 820, y: 160, r: 18, active: false },
+      { x: 820, y: 430, r: 18, active: false }
+    ],
+    gravities: [
+      { x: 230, y: 300, r: 20, pullRadius: 150, strength: 0.35 }
+    ],
+    ropes: [
+      { x: 370, y: 130, r: 18, maxLen: 165 }
+    ],
+    sliders: [
+      { x1: 260, y1: 380, x2: 470, y2: 470, speed: 6.0 }
+    ]
+  }
+];
+
+let state = null;
+
+function loadStage(idx) {
+  currentStage = (idx + stages.length) % stages.length;
+  const s = stages[currentStage];
+  state = {
+    launcher: { ...s.launcher },
+    ammo: s.ammo,
+    door: { ...s.door, openProgress: 0 },
+    walls: s.walls.map(w => ({ ...w })),
+    emitters: s.emitters.map(e => ({ ...e, cooldown: 0 })),
+    switches: s.switches.map(sw => ({ ...sw, active: false })),
+    gravities: s.gravities.map(g => ({ ...g })),
+    ropes: s.ropes.map(rp => ({ ...rp })),
+    sliders: s.sliders.map(sl => ({ ...sl }))
+  };
+  balls = [];
+  clones = [];
+  waves = [];
+  satDebugNormals = [];
+  stageCleared = false;
+  clearTimer = 0;
+  document.getElementById('stageTitle').textContent = s.title;
+  document.getElementById('stageDesc').textContent = s.desc;
+  updateAmmoUI();
+}
+
+function updateAmmoUI() {
+  document.getElementById('ammoInfo').textContent = `남은 공: ${state.ammo}`;
+}
+
+function triggerWave(x, y, maxR) {
+  waves.push({ x, y, r: 12, maxR, hitEmitters: new Set(), hitSwitches: new Set() });
+}
+
+// SAT 충돌 검사 (원 vs 회전 직사각형 OBB)
+function checkCircleOBB(circle, wall) {
+  const cos = Math.cos(-wall.angle);
+  const sin = Math.sin(-wall.angle);
+  const dx = circle.x - wall.x;
+  const dy = circle.y - wall.y;
+
+  // 로컬 좌표 변환
+  const localX = dx * cos - dy * sin;
+  const localY = dx * sin + dy * cos;
+
+  const halfW = wall.w / 2;
+  const halfH = wall.h / 2;
+
+  const closestX = Math.max(-halfW, Math.min(halfW, localX));
+  const closestY = Math.max(-halfH, Math.min(halfH, localY));
+
+  const distX = localX - closestX;
+  const distY = localY - closestY;
+  const distSq = distX * distX + distY * distY;
+
+  if (distSq > circle.r * circle.r) return null;
+
+  let localNx = 0, localNy = 0, penetration = 0;
+  const dist = Math.sqrt(distSq);
+
+  if (dist > 0.0001) {
+    localNx = distX / dist;
+    localNy = distY / dist;
+    penetration = circle.r - dist;
+  } else {
+    // 원 중심이 OBB 내부에 들어간 경우 최소 침투 축 선택
+    const overlapX = halfW - Math.abs(localX);
+    const overlapY = halfH - Math.abs(localY);
+    if (overlapX < overlapY) {
+      localNx = localX >= 0 ? 1 : -1;
+      localNy = 0;
+      penetration = overlapX + circle.r;
+    } else {
+      localNx = 0;
+      localNy = localY >= 0 ? 1 : -1;
+      penetration = overlapY + circle.r;
+    }
+  }
+
+  // 월드 법선 벡터로 역변환
+  const wCos = Math.cos(wall.angle);
+  const wSin = Math.sin(wall.angle);
+  const nx = localNx * wCos - localNy * wSin;
+  const ny = localNx * wSin + localNy * wCos;
+
+  return { nx, ny, penetration };
+}
+
+function spawnGreenClone(ball, wall, nx, ny) {
+  // 벽 기준 대칭 위치 계산
+  const dx = ball.x - wall.x;
+  const dy = ball.y - wall.y;
+  const dot = dx * nx + dy * ny;
+  const mirrorX = ball.x - 2 * dot * nx;
+  const mirrorY = ball.y - 2 * dot * ny;
+
+  // 기존 해당 공의 분신 제거 후 새로 생성
+  clones = clones.filter(c => c.parentId !== ball.id);
+  clones.push({
+    parentId: ball.id,
+    x: mirrorX,
+    y: mirrorY,
+    vx: -ball.vx,
+    vy: -ball.vy,
+    r: ball.r,
+    life: 480
+  });
+}
+
+function update() {
+  satDebugNormals = [];
+
+  // 벽 회전 업데이트
+  for (const w of state.walls) {
+    if (w.omega) w.angle += w.omega;
+  }
+
+  // 공 업데이트
+  for (let i = 0; i < balls.length; i++) {
+    const b = balls[i];
+
+    // 1. 노란 선 슬라이더 상태 처리
+    if (b.slider) {
+      const sl = b.slider;
+      const sx = sl.x2 - sl.x1;
+      const sy = sl.y2 - sl.y1;
+      const len = Math.hypot(sx, sy);
+      const ux = sx / len;
+      const uy = sy / len;
+      // 아래쪽 법선 벡터
+      let nx = -uy;
+      let ny = ux;
+      if (ny < 0) { nx = -nx; ny = -ny; }
+
+      b.sliderProgress += sl.speed;
+      if (b.sliderProgress >= len) {
+        // 슬라이더 끝 도달 시 이탈
+        b.slider = null;
+        b.vx = ux * sl.speed;
+        b.vy = uy * sl.speed;
+      } else {
+        b.x = sl.x1 + ux * b.sliderProgress + nx * (b.r + 3);
+        b.y = sl.y1 + uy * b.sliderProgress + ny * (b.r + 3);
+        b.vx = ux * sl.speed;
+        b.vy = uy * sl.speed;
+      }
+    } else {
+      // 일반 중력 및 마찰 적용
+      b.vy += GRAVITY;
+      b.vx *= FRICTION;
+      b.vy *= FRICTION;
+
+      // 보라색 중력 원 인력 적용
+      for (const g of state.gravities) {
+        const dx = g.x - b.x;
+        const dy = g.y - b.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < g.pullRadius && dist > 5) {
+          const force = g.strength * (1 - dist / g.pullRadius);
+          b.vx += (dx / dist) * force;
+          b.vy += (dy / dist) * force;
+        }
+      }
+
+      b.x += b.vx;
+      b.y += b.vy;
+
+      // 2. 하얀 원 로프 장력 물리 (고정되지 않고 maxLen 범위 내 스윙)
+      if (b.ropeAnchor) {
+        const anchor = b.ropeAnchor;
+        const dx = b.x - anchor.x;
+        const dy = b.y - anchor.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > anchor.maxLen && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          // 위치를 최대 로프 반경 경계로 제한
+          b.x = anchor.x + nx * anchor.maxLen;
+          b.y = anchor.y + ny * anchor.maxLen;
+
+          // 바깥쪽으로 향하는 방사형 속도 성분 제거 및 약간의 장력 반발
+          const radialVel = b.vx * nx + b.vy * ny;
+          if (radialVel > 0) {
+            b.vx -= radialVel * nx * 1.05;
+            b.vy -= radialVel * ny * 1.05;
+          }
+        }
+      }
+    }
+
+    // 화면 경계 반사
+    if (b.x - b.r < 0) { b.x = b.r; b.vx = Math.abs(b.vx) * RESTITUTION; }
+    if (b.x + b.r > canvas.width) { b.x = canvas.width - b.r; b.vx = -Math.abs(b.vx) * RESTITUTION; }
+    if (b.y - b.r < 0) { b.y = b.r; b.vy = Math.abs(b.vy) * RESTITUTION; }
+    if (b.y + b.r > canvas.height) {
+      b.y = canvas.height - b.r;
+      b.vy = -Math.abs(b.vy) * RESTITUTION;
+      b.vx *= 0.92;
+    }
+
+    // 하얀 원 로프 연결 판정 (닿으면 로프만 생성되고 고정은 안 됨)
+    if (!b.ropeAnchor && !b.slider) {
+      for (const rp of state.ropes) {
+        const dist = Math.hypot(b.x - rp.x, b.y - rp.y);
+        if (dist <= b.r + rp.r) {
+          b.ropeAnchor = rp;
+          break;
+        }
+      }
+    }
+
+    // 노란 선 슬라이더 진입 판정
+    if (!b.slider) {
+      for (const sl of state.sliders) {
+        const sx = sl.x2 - sl.x1;
+        const sy = sl.y2 - sl.y1;
+        const lenSq = sx * sx + sy * sy;
+        const t = Math.max(0, Math.min(1, ((b.x - sl.x1) * sx + (b.y - sl.y1) * sy) / lenSq));
+        const projX = sl.x1 + t * sx;
+        const projY = sl.y1 + t * sy;
+        const dist = Math.hypot(b.x - projX, b.y - projY);
+        if (dist <= b.r + 6 && t < 0.92) {
+          b.slider = sl;
+          b.ropeAnchor = null;
+          b.sliderProgress = t * Math.sqrt(lenSq);
+          break;
+        }
+      }
+    }
+
+    // SAT 벽 충돌 판정
+    for (const w of state.walls) {
+      if (w.type === 'mesh') continue; // 철망은 공 통과? (기존 규칙: 철망은 공은 막고 음파는 통과)
+      const hit = checkCircleOBB(b, w);
+      if (hit) {
+        b.slider = null;
+        b.x += hit.nx * hit.penetration;
+        b.y += hit.ny * hit.penetration;
+
+        // 회전벽 접선 속도 반영
+        const rx = b.x - w.x;
+        const ry = b.y - w.y;
+        const wallVx = -w.omega * ry;
+        const wallVy = w.omega * rx;
+
+        const relVx = b.vx - wallVx;
+        const relVy = b.vy - wallVy;
+        const velAlongNormal = relVx * hit.nx + relVy * hit.ny;
+
+        if (velAlongNormal < 0) {
+          const j = -(1 + RESTITUTION) * velAlongNormal;
+          b.vx += j * hit.nx;
+          b.vy += j * hit.ny;
+        }
+
+        satDebugNormals.push({ x: b.x, y: b.y, nx: hit.nx, ny: hit.ny });
+
+        // 녹색 거울 벽 기믹
+        if (w.type === 'green') {
+          b.isGreen = true;
+          spawnGreenClone(b, w, hit.nx, hit.ny);
+        }
+      }
+    }
+
+    // 철망 벽 충돌 (공은 막히고 음파만 투과)
+    for (const w of state.walls) {
+      if (w.type !== 'mesh') continue;
+      const hit = checkCircleOBB(b, w);
+      if (hit) {
+        b.slider = null;
+        b.x += hit.nx * hit.penetration;
+        b.y += hit.ny * hit.penetration;
+        const dot = b.vx * hit.nx + b.vy * hit.ny;
+        if (dot < 0) {
+          b.vx -= (1 + RESTITUTION) * dot * hit.nx;
+          b.vy -= (1 + RESTITUTION) * dot * hit.ny;
+        }
+        satDebugNormals.push({ x: b.x, y: b.y, nx: hit.nx, ny: hit.ny });
+      }
+    }
+  }
+
+  // 공끼리 탄성 충돌
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const b1 = balls[i];
+      const b2 = balls[j];
+      const dx = b2.x - b1.x;
+      const dy = b2.y - b1.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = b1.r + b2.r;
+      if (dist < minDist && dist > 0.001) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = (minDist - dist) / 2;
+        b1.x -= nx * overlap;
+        b1.y -= ny * overlap;
+        b2.x += nx * overlap;
+        b2.y += ny * overlap;
+
+        const dvx = b2.vx - b1.vx;
+        const dvy = b2.vy - b1.vy;
+        const dot = dvx * nx + dvy * ny;
+        if (dot < 0) {
+          const imp = dot * 0.95;
+          b1.vx += imp * nx;
+          b1.vy += imp * ny;
+          b2.vx -= imp * nx;
+          b2.vy -= imp * ny;
+        }
+      }
+    }
+  }
+
+  // 녹색 점선 분신 공 업데이트 (실선 공과 반대로 이동)
+  for (let i = clones.length - 1; i >= 0; i--) {
+    const c = clones[i];
+    const parent = balls.find(b => b.id === c.parentId);
+    if (parent) {
+      c.vx = -parent.vx;
+      c.vy = -parent.vy;
+    }
+    c.x += c.vx;
+    c.y += c.vy;
+    c.life--;
+    if (c.life <= 0 || c.x < -50 || c.x > canvas.width + 50 || c.y < -50 || c.y > canvas.height + 50) {
+      clones.splice(i, 1);
+    }
+  }
+
+  // 음파 장치 & 스위치 상호작용 (공 + 분신 공)
+  const allActors = [...balls, ...clones];
+  for (const e of state.emitters) {
+    if (e.cooldown > 0) e.cooldown--;
+    for (const a of allActors) {
+      if (Math.hypot(a.x - e.x, a.y - e.y) <= a.r + e.r && e.cooldown === 0) {
+        e.cooldown = 45;
+        triggerWave(e.x, e.y, e.waveRadius);
+      }
+    }
+  }
+
+  for (const sw of state.switches) {
+    for (const a of allActors) {
+      if (Math.hypot(a.x - sw.x, a.y - sw.y) <= a.r + sw.r) {
+        sw.active = true;
+      }
+    }
+  }
+
+  // 음파 파동 확산 및 연쇄 작동
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const wv = waves[i];
+    wv.r += 4.5;
+
+    // 다른 음파 장치 연쇄 작동
+    for (let idx = 0; idx < state.emitters.length; idx++) {
+      const em = state.emitters[idx];
+      if (!wv.hitEmitters.has(idx) && em.cooldown === 0) {
+        const dist = Math.hypot(em.x - wv.x, em.y - wv.y);
+        if (Math.abs(dist - wv.r) < 12) {
+          wv.hitEmitters.add(idx);
+          em.cooldown = 45;
+          triggerWave(em.x, em.y, em.waveRadius);
+        }
+      }
+    }
+
+    // 스위치 작동 (방음벽만 막고 철망은 투과)
+    for (let idx = 0; idx < state.switches.length; idx++) {
+      const sw = state.switches[idx];
+      if (!wv.hitSwitches.has(idx)) {
+        const dist = Math.hypot(sw.x - wv.x, sw.y - wv.y);
+        if (Math.abs(dist - wv.r) < 14) {
+          if (!isWaveBlocked(wv.x, wv.y, sw.x, sw.y)) {
+            wv.hitSwitches.add(idx);
+            sw.active = true;
+          }
+        }
+      }
+    }
+
+    if (wv.r >= wv.maxR) waves.splice(i, 1);
+  }
+
+  // 모든 스위치 활성화 시 문 열림
+  const allActive = state.switches.every(sw => sw.active);
+  if (allActive) {
+    state.door.openProgress = Math.min(1, state.door.openProgress + 0.03);
+    if (state.door.openProgress >= 1 && !stageCleared) {
+      stageCleared = true;
+      clearTimer = 75;
+    }
+  }
+
+  if (stageCleared) {
+    clearTimer--;
+    if (clearTimer <= 0) {
+      loadStage(currentStage + 1);
+    }
+  }
+}
+
+function isWaveBlocked(x1, y1, x2, y2) {
+  for (const w of state.walls) {
+    if (w.type === 'mesh') continue; // 철망은 음파 투과
+    const steps = 16;
+    for (let s = 1; s < steps; s++) {
+      const px = x1 + ((x2 - x1) * s) / steps;
+      const py = y1 + ((y2 - y1) * s) / steps;
+      if (checkCircleOBB({ x: px, y: py, r: 2 }, w)) return true;
+    }
+  }
+  return false;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 배경 그리드
+  ctx.strokeStyle = '#131922';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  // 보라색 중력 원
+  for (const g of state.gravities) {
+    const grad = ctx.createRadialGradient(g.x, g.y, 10, g.x, g.y, g.pullRadius);
+    grad.addColorStop(0, 'rgba(168, 85, 247, 0.35)');
+    grad.addColorStop(1, 'rgba(168, 85, 247, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.pullRadius, 0, Math.PI * 2); ctx.fill();
+
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.6)';
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.pullRadius, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#a855f7';
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 하얀 원 로프 구조물
+  for (const rp of state.ropes) {
+    if (showHitbox) {
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.beginPath(); ctx.arc(rp.x, rp.y, rp.maxLen, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // 노란 선 슬라이더 레일
+  for (const sl of state.sliders) {
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(sl.x1, sl.y1); ctx.lineTo(sl.x2, sl.y2); ctx.stroke();
+  }
+
+  // 벽 렌더링
+  for (const w of state.walls) {
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.angle);
+
+    if (w.type === 'mesh') {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.setLineDash([]);
+    } else if (w.type === 'green') {
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    } else {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-w.w / 2, -w.h / 2, w.w, w.h);
+      ctx.strokeStyle = w.omega ? '#eab308' : '#64748b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w.w / 2, -w.h / 2, w.w, w.h);
+    }
+
+    if (showHitbox) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-w.w / 2 - 2, -w.h / 2 - 2, w.w + 4, w.h + 4);
+    }
+    ctx.restore();
+  }
+
+  // 음파 장치
+  for (const e of state.emitters) {
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.waveRadius, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = e.cooldown > 0 ? '#7dd3fc' : '#0284c7';
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // 스위치
+  for (const sw of state.switches) {
+    ctx.fillStyle = sw.active ? '#22c55e' : '#ef4444';
+    ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // 탈출 문
+  const d = state.door;
+  const openOffset = d.h * d.openProgress;
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(d.x, d.y, d.w, d.h);
+  ctx.fillStyle = d.openProgress >= 1 ? '#22c55e' : '#eab308';
+  ctx.fillRect(d.x + 3, d.y + 3, d.w - 6, Math.max(0, d.h - 6 - openOffset));
+
+  // 음파 파동 이펙트
+  for (const wv of waves) {
+    const alpha = 1 - wv.r / wv.maxR;
+    ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(wv.x, wv.y, wv.r, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // 발사대
+  const L = state.launcher;
+  ctx.strokeStyle = '#58a6ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(L.x, L.y, 24, 0, Math.PI * 2); ctx.stroke();
+  if (state.ammo > 0) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(L.x, L.y, 11, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 드래그 조준선
+  if (dragging && state.ammo > 0) {
+    const dx = L.x - dragCurrent.x;
+    const dy = L.y - dragCurrent.y;
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(L.x, L.y);
+    ctx.lineTo(L.x + dx * 1.4, L.y + dy * 1.4);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 연결된 로프 선 및 공 렌더링
+  for (const b of balls) {
+    if (b.ropeAnchor) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(b.ropeAnchor.x, b.ropeAnchor.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = b.isGreen ? '#22c55e' : '#f8fafc';
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = b.isGreen ? '#bbf7d0' : '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    if (showHitbox) {
+      ctx.strokeStyle = '#fde047';
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 3, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // 녹색 점선 분신 공 렌더링
+  for (const c of clones) {
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.25)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // SAT 충돌 법선 시각화
+  if (showHitbox) {
+    for (const n of satDebugNormals) {
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(n.x, n.y);
+      ctx.lineTo(n.x + n.nx * 36, n.y + n.ny * 36);
+      ctx.stroke();
+    }
+  }
+
+  // 스테이지 클리어 배너
+  if (stageCleared) {
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.78)';
+    ctx.fillRect(0, 210, canvas.width, 110);
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STAGE CLEAR! 문이 열렸습니다!', canvas.width / 2, 275);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// 마우스 이벤트
+canvas.addEventListener('mousedown', e => {
+  if (state.ammo <= 0 || stageCleared) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (Math.hypot(mx - state.launcher.x, my - state.launcher.y) < 48) {
+    dragging = true;
+    dragCurrent = { x: mx, y: my };
+  }
+});
+
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const rect = canvas.getBoundingClientRect();
+  dragCurrent = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+});
+
+window.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  dragging = false;
+  const dx = state.launcher.x - dragCurrent.x;
+  const dy = state.launcher.y - dragCurrent.y;
+  const power = Math.min(18, Math.hypot(dx, dy) * 0.14);
+  if (power > 1.5) {
+    const angle = Math.atan2(dy, dx);
+    balls.push({
+      id: Date.now() + Math.random(),
+      x: state.launcher.x,
+      y: state.launcher.y,
+      vx: Math.cos(angle) * power,
+      vy: Math.sin(angle) * power,
+      r: 11,
+      isGreen: false,
+      ropeAnchor: null,
+      slider: null,
+      sliderProgress: 0
+    });
+    state.ammo--;
+    updateAmmoUI();
+  }
+});
+
+// UI 버튼 및 단축키
+document.getElementById('prevBtn').onclick = () => loadStage(currentStage - 1);
+document.getElementById('nextBtn').onclick = () => loadStage(currentStage + 1);
+document.getElementById('resetBtn').onclick = () => loadStage(currentStage);
+const hitboxBtn = document.getElementById('hitboxBtn');
+hitboxBtn.onclick = () => {
+  showHitbox = !showHitbox;
+  hitboxBtn.classList.toggle('active', showHitbox);
+};
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') loadStage(currentStage);
+  if (e.key === 'h' || e.key === 'H') {
+    showHitbox = !showHitbox;
+    hitboxBtn.classList.toggle('active', showHitbox);
+  }
+});
+
+loadStage(0);
+loop();
+</script>
+</body>
+</html>
