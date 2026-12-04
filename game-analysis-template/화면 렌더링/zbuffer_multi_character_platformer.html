@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>2.5D Z-Buffer Multi-Character Platformer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  header {
+    width: 100%;
+    max-width: 1040px;
+    padding: 10px 14px;
+    background: #161b22;
+    border-bottom: 1px solid #30363d;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .control-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    background: #0d1117;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid #30363d;
+  }
+  .group-label {
+    font-size: 11px;
+    color: #8b949e;
+    font-weight: bold;
+    margin-right: 4px;
+  }
+  button {
+    background: #21262d;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    padding: 5px 9px;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  button:hover { background: #30363d; color: #fff; }
+  button.active {
+    background: #1f6feb;
+    color: #fff;
+    border-color: #58a6ff;
+    font-weight: bold;
+  }
+  button.btn-depth.active {
+    background: #8957e5;
+    border-color: #bc8cff;
+  }
+  button.btn-char {
+    background: #9e6a03;
+    border-color: #d29922;
+    color: #fff;
+    font-weight: bold;
+  }
+  button.btn-char:hover { background: #bb8009; }
+  button.btn-download {
+    background: #238636;
+    border-color: #2ea043;
+    color: #fff;
+    font-weight: bold;
+  }
+  button.btn-download:hover { background: #2ea043; }
+  .canvas-wrap {
+    position: relative;
+    margin-top: 10px;
+    border: 2px solid #30363d;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    background: #000;
+  }
+  canvas {
+    display: block;
+    width: 960px;
+    height: 540px;
+    max-width: 98vw;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  /* 캐릭터 선택 오버레이 */
+  #charOverlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(9, 13, 22, 0.92);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 10;
+  }
+  #charOverlay h2 {
+    font-size: 24px;
+    color: #58a6ff;
+    margin-bottom: 6px;
+    letter-spacing: 0.5px;
+  }
+  #charOverlay p.sub {
+    font-size: 13px;
+    color: #8b949e;
+    margin-bottom: 20px;
+  }
+  .char-cards {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 900px;
+    width: 100%;
+  }
+  .char-card {
+    background: #161b22;
+    border: 2px solid #30363d;
+    border-radius: 10px;
+    padding: 16px;
+    width: 265px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.15s, border-color 0.15s;
+    cursor: pointer;
+  }
+  .char-card:hover {
+    transform: translateY(-4px);
+    border-color: #58a6ff;
+  }
+  .char-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .char-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 18px;
+    color: #fff;
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,0.25);
+  }
+  .char-title h3 { font-size: 16px; color: #f0f6fc; }
+  .char-title span { font-size: 11px; color: #8b949e; }
+  .stat-row {
+    margin-bottom: 7px;
+    font-size: 12px;
+  }
+  .stat-label {
+    display: flex;
+    justify-content: space-between;
+    color: #c9d1d9;
+    margin-bottom: 3px;
+  }
+  .stat-bar {
+    height: 6px;
+    background: #21262d;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .stat-fill { height: 100%; border-radius: 3px; }
+  .passive-box {
+    margin-top: 10px;
+    padding: 8px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: #c9d1d9;
+  }
+  .passive-box b { color: #f2cc60; }
+  .select-btn {
+    margin-top: 12px;
+    width: 100%;
+    padding: 8px;
+    background: #238636;
+    border-color: #2ea043;
+    color: #fff;
+    font-weight: bold;
+    font-size: 13px;
+  }
+  .select-btn:hover { background: #2ea043; }
+
+  .footer-guide {
+    max-width: 960px;
+    width: 98vw;
+    margin: 10px 0 16px;
+    padding: 10px 14px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #8b949e;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .footer-guide b { color: #e6edf3; }
+  #errorBox {
+    display: none;
+    background: #da3633;
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 6px;
+    margin-top: 8px;
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="control-group">
+    <span class="group-label">렌더링</span>
+    <button id="btnRaster" class="active" onclick="setRenderMode('raster')">래스터 (픽셀)</button>
+    <button id="btnVector" onclick="setRenderMode('vector')">벡터 (기하학)</button>
+  </div>
+
+  <div class="control-group">
+    <span class="group-label">Z-버퍼 입체</span>
+    <button id="btnDepth3D" class="btn-depth active" onclick="toggleDepth3D()">2.5D 입체 투영: ON</button>
+    <button id="btnZBuffer" class="btn-depth" onclick="toggleZBufferView()">Z-버퍼 깊이 맵: OFF</button>
+  </div>
+
+  <div class="control-group">
+    <span class="group-label">UI 패러다임</span>
+    <button id="btnUINon" class="active" onclick="setUIMode('nondiegetic')">비디제틱</button>
+    <button id="btnUISpatial" onclick="setUIMode('spatial')">공간형</button>
+    <button id="btnUIDiegetic" onclick="setUIMode('diegetic')">디제틱</button>
+    <button id="btnUIMeta" onclick="setUIMode('meta')">메타</button>
+  </div>
+
+  <div class="control-group">
+    <button class="btn-char" onclick="openCharSelect()">캐릭터 변경</button>
+    <button onclick="resetGame()">초기화</button>
+    <button class="btn-download" onclick="downloadHTML()">HTML 다운로드</button>
+  </div>
+</header>
+
+<div id="errorBox"></div>
+
+<div class="canvas-wrap">
+  <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+  <!-- 캐릭터 선택 화면 오버레이 -->
+  <div id="charOverlay">
+    <h2>출전 캐릭터 선택</h2>
+    <p class="sub">각 캐릭터는 체력, 기동성, 무기 위력과 고유 패시브 스킬이 다릅니다.</p>
+    <div class="char-cards">
+
+      <!-- 1. 뱅가드 -->
+      <div class="char-card" onclick="selectCharacter('vanguard')">
+        <div>
+          <div class="char-header">
+            <div class="char-avatar" style="background: linear-gradient(135deg, #58a6ff, #1f6feb);">VG</div>
+            <div class="char-title">
+              <h3>뱅가드 (Vanguard)</h3>
+              <span>근접 돌파형 전사</span>
+            </div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>최대 체력 (HP)</span><span>140</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:95%; background:#3fb950;"></div></div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>이동 / 점프</span><span>보통 (4.3 / 12.0)</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:65%; background:#58a6ff;"></div></div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>근접 공격력</span><span>매우 높음 (+35%)</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:90%; background:#f85149;"></div></div>
+          </div>
+          <div class="passive-box">
+            <b>고유 능력:</b> 기본 무기로 <b>강철 검</b>을 소지한 채 시작하며, 근접 공격 범위가 20% 넓어집니다.
+          </div>
+        </div>
+        <button class="select-btn">뱅가드로 시작</button>
+      </div>
+
+      <!-- 2. 스트라이더 -->
+      <div class="char-card" onclick="selectCharacter('strider')">
+        <div>
+          <div class="char-header">
+            <div class="char-avatar" style="background: linear-gradient(135deg, #56d364, #238636);">ST</div>
+            <div class="char-title">
+              <h3>스트라이더 (Strider)</h3>
+              <span>초고속 기동형 정찰병</span>
+            </div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>최대 체력 (HP)</span><span>90</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:60%; background:#3fb950;"></div></div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>이동 / 점프</span><span>최상 (5.8 / 13.5)</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:100%; background:#58a6ff;"></div></div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>공격 속도</span><span>빠름 (쿨다운 -30%)</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:80%; background:#f85149;"></div></div>
+          </div>
+          <div class="passive-box">
+            <b>고유 능력:</b> 공중에서 한 번 더 도약하는 <b>2단 점프</b>가 가능하며, 이동 속도와 공격 속도가 매우 빠릅니다.
+          </div>
+        </div>
+        <button class="select-btn">스트라이더로 시작</button>
+      </div>
+
+      <!-- 3. 거너 -->
+      <div class="char-card" onclick="selectCharacter('gunner')">
+        <div>
+          <div class="char-header">
+            <div class="char-avatar" style="background: linear-gradient(135deg, #d2a8ff, #8957e5);">GN</div>
+            <div class="char-title">
+              <h3>거너 (Gunner)</h3>
+              <span>원거리 화력 지원형</span>
+            </div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>최대 체력 (HP)</span><span>105</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:72%; background:#3fb950;"></div></div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>이동 / 점프</span><span>안정적 (4.5 / 12.2)</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:70%; background:#58a6ff;"></div></div>
+          </div>
+          <div class="stat-row">
+            <div class="stat-label"><span>사격 화력</span><span>최상 (탄창 32발)</span></div>
+            <div class="stat-bar"><div class="stat-fill" style="width:95%; background:#f85149;"></div></div>
+          </div>
+          <div class="passive-box">
+            <b>고유 능력:</b> 시작부터 <b>플라즈마 총</b>과 20발을 보유하며, 총알 피해량(+25%) 증가 및 적 처치 시 탄약 +3 자동 회복.
+          </div>
+        </div>
+        <button class="select-btn">거너로 시작</button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="footer-guide">
+  <div><b>이동:</b> A / D 또는 ← / → &nbsp;|&nbsp; <b>점프:</b> W / ↑ / Space &nbsp;|&nbsp; <b>공격:</b> J / Z / 클릭 &nbsp;|&nbsp; <b>무기 교체:</b> 1(맨손), 2(검), 3(총) 또는 Q</div>
+  <div><b>목표:</b> 선택한 캐릭터의 고유 능력으로 필드 몬스터 5마리 처치!</div>
+</div>
+
+<script>
+window.onerror = function(msg, url, line) {
+  const box = document.getElementById('errorBox');
+  box.style.display = 'block';
+  box.textContent = '실행 오류: ' + msg + ' (Line ' + line + ')';
+};
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// 저해상도 래스터 오프스크린 버퍼 (320x180 -> 960x540 3배 확대)
+const RASTER_W = 320;
+const RASTER_H = 180;
+const rasterCanvas = document.createElement('canvas');
+rasterCanvas.width = RASTER_W;
+rasterCanvas.height = RASTER_H;
+const rCtx = rasterCanvas.getContext('2d');
+
+// 소프트웨어 Z-Buffer 시각화 버퍼 (160x90)
+const Z_W = 160;
+const Z_H = 90;
+const zBuffer = new Float32Array(Z_W * Z_H);
+const zCanvas = document.createElement('canvas');
+zCanvas.width = Z_W;
+zCanvas.height = Z_H;
+const zCtx = zCanvas.getContext('2d');
+const zImgData = zCtx.createImageData(Z_W, Z_H);
+
+// 캐릭터별 능력치 데이터베이스
+const CHARACTERS = {
+  vanguard: {
+    id: 'vanguard',
+    name: '뱅가드',
+    maxHp: 140,
+    speed: 4.3,
+    jumpPower: 12.0,
+    maxJumps: 1,
+    meleeMult: 1.35,
+    rangeMult: 1.2,
+    rangedMult: 1.0,
+    cooldownMult: 1.0,
+    maxAmmo: 20,
+    startAmmo: 0,
+    startWeapons: [true, true, false],
+    startWeapon: 1,
+    ammoOnKill: 0,
+    colors: { top: '#79c0ff', front: '#1f6feb', side: '#1158c7', visor: '#ffffff' }
+  },
+  strider: {
+    id: 'strider',
+    name: '스트라이더',
+    maxHp: 90,
+    speed: 5.8,
+    jumpPower: 13.5,
+    maxJumps: 2,
+    meleeMult: 1.05,
+    rangeMult: 1.0,
+    rangedMult: 1.05,
+    cooldownMult: 0.7,
+    maxAmmo: 24,
+    startAmmo: 0,
+    startWeapons: [true, false, false],
+    startWeapon: 0,
+    ammoOnKill: 0,
+    colors: { top: '#7ee787', front: '#2ea043', side: '#196c2e', visor: '#f2cc60' }
+  },
+  gunner: {
+    id: 'gunner',
+    name: '거너',
+    maxHp: 105,
+    speed: 4.5,
+    jumpPower: 12.2,
+    maxJumps: 1,
+    meleeMult: 0.9,
+    rangeMult: 1.0,
+    rangedMult: 1.25,
+    cooldownMult: 0.85,
+    maxAmmo: 32,
+    startAmmo: 20,
+    startWeapons: [true, false, true],
+    startWeapon: 2,
+    ammoOnKill: 3,
+    colors: { top: '#d2a8ff', front: '#8957e5', side: '#553098', visor: '#79c0ff' }
+  }
+};
+
+// 설정 상태
+const state = {
+  selectedChar: 'vanguard',
+  isSelecting: true,
+  renderMode: 'raster',   // 'raster' | 'vector'
+  depth3D: true,          // 2.5D 원근 깊이 투영 여부
+  zBufferView: false,     // Z-버퍼 깊이 맵 시각화 모드
+  uiMode: 'nondiegetic',  // 'nondiegetic' | 'spatial' | 'diegetic' | 'meta'
+  fps: 60,
+  frameCount: 0,
+  fpsTimer: 0,
+  shake: 0,
+  hitFlash: 0,
+  healFlash: 0
+};
+
+const WORLD_W = 2400;
+const WORLD_H = 540;
+const GRAVITY = 0.55;
+
+// 입력 상태
+const keys = {};
+window.addEventListener('keydown', e => {
+  if (state.isSelecting) return;
+  keys[e.code] = true;
+
+  // 점프 입력 (2단 점프 지원)
+  if ((e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') && !e.repeat) {
+    tryJump();
+  }
+
+  if (e.code === 'KeyJ' || e.code === 'KeyZ') playerAttack();
+  if (e.code === 'Digit1') switchWeapon(0);
+  if (e.code === 'Digit2') switchWeapon(1);
+  if (e.code === 'Digit3') switchWeapon(2);
+  if (e.code === 'KeyQ') cycleWeapon();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+canvas.addEventListener('mousedown', () => {
+  if (!state.isSelecting) playerAttack();
+});
+
+// 캐릭터 선택 및 제어 함수
+function openCharSelect() {
+  state.isSelecting = true;
+  document.getElementById('charOverlay').style.display = 'flex';
+}
+
+function selectCharacter(charId) {
+  state.selectedChar = charId;
+  state.isSelecting = false;
+  document.getElementById('charOverlay').style.display = 'none';
+  resetGame();
+}
+
+function setRenderMode(mode) {
+  state.renderMode = mode;
+  document.getElementById('btnRaster').classList.toggle('active', mode === 'raster');
+  document.getElementById('btnVector').classList.toggle('active', mode === 'vector');
+}
+
+function toggleDepth3D() {
+  state.depth3D = !state.depth3D;
+  const btn = document.getElementById('btnDepth3D');
+  btn.textContent = '2.5D 입체 투영: ' + (state.depth3D ? 'ON' : 'OFF');
+  btn.classList.toggle('active', state.depth3D);
+}
+
+function toggleZBufferView() {
+  state.zBufferView = !state.zBufferView;
+  const btn = document.getElementById('btnZBuffer');
+  btn.textContent = 'Z-버퍼 깊이 맵: ' + (state.zBufferView ? 'ON' : 'OFF');
+  btn.classList.toggle('active', state.zBufferView);
+}
+
+function setUIMode(mode) {
+  state.uiMode = mode;
+  document.getElementById('btnUINon').classList.toggle('active', mode === 'nondiegetic');
+  document.getElementById('btnUISpatial').classList.toggle('active', mode === 'spatial');
+  document.getElementById('btnUIDiegetic').classList.toggle('active', mode === 'diegetic');
+  document.getElementById('btnUIMeta').classList.toggle('active', mode === 'meta');
+}
+
+function downloadHTML() {
+  const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'zbuffer_multi_character_platformer.html';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// 게임 데이터 초기화
+let player, platforms, items, enemies, bullets, particles, camera;
+
+function resetGame() {
+  const spec = CHARACTERS[state.selectedChar] || CHARACTERS.vanguard;
+
+  player = {
+    charSpec: spec,
+    x: 120, y: 360, w: 28, h: 44,
+    vx: 0, vy: 0,
+    facing: 1,
+    grounded: false,
+    jumpsLeft: spec.maxJumps,
+    hp: spec.maxHp,
+    maxHp: spec.maxHp,
+    unlockedWeapons: [...spec.startWeapons],
+    weapon: spec.startWeapon,
+    ammo: spec.startAmmo,
+    maxAmmo: spec.maxAmmo,
+    attackTimer: 0,
+    invuln: 0,
+    score: 0,
+    gold: 0,
+    xp: 0,
+    level: 1,
+    kills: 0,
+    questTarget: 5
+  };
+
+  camera = { x: 0, y: 0 };
+
+  platforms = [
+    { x: 0, y: 470, w: 650, h: 70, z: 0, depth: 55, color: '#2ea043', sideColor: '#196c2e' },
+    { x: 720, y: 470, w: 580, h: 70, z: 0, depth: 55, color: '#2ea043', sideColor: '#196c2e' },
+    { x: 1380, y: 470, w: 1020, h: 70, z: 0, depth: 55, color: '#2ea043', sideColor: '#196c2e' },
+    { x: 260, y: 360, w: 140, h: 22, z: 8, depth: 42, color: '#388bfd', sideColor: '#1f6feb' },
+    { x: 470, y: 280, w: 150, h: 22, z: 14, depth: 45, color: '#388bfd', sideColor: '#1f6feb' },
+    { x: 780, y: 350, w: 160, h: 22, z: 6, depth: 40, color: '#d29922', sideColor: '#9e6a03' },
+    { x: 1020, y: 260, w: 170, h: 22, z: 16, depth: 48, color: '#d29922', sideColor: '#9e6a03' },
+    { x: 1450, y: 350, w: 160, h: 22, z: 8, depth: 42, color: '#a371f7', sideColor: '#8957e5' },
+    { x: 1700, y: 270, w: 180, h: 22, z: 15, depth: 48, color: '#a371f7', sideColor: '#8957e5' },
+    { x: 1980, y: 340, w: 200, h: 22, z: 10, depth: 44, color: '#a371f7', sideColor: '#8957e5' }
+  ];
+
+  items = [
+    { type: 'sword', x: 520, y: 244, w: 24, h: 24, z: 14, collected: false, label: '강철 검' },
+    { type: 'gun', x: 1080, y: 224, w: 26, h: 20, z: 16, collected: false, label: '플라즈마 총' },
+    { type: 'ammo', x: 1510, y: 318, w: 20, h: 20, z: 8, collected: false, label: '탄약 +12' },
+    { type: 'gold', x: 315, y: 328, w: 18, h: 18, z: 8, collected: false, label: '골드 +50' },
+    { type: 'gold', x: 840, y: 318, w: 18, h: 18, z: 6, collected: false, label: '골드 +50' },
+    { type: 'heal', x: 1770, y: 238, w: 20, h: 20, z: 15, collected: false, label: '회복 키트' }
+  ];
+
+  enemies = [
+    { x: 420, y: 426, w: 30, h: 44, vx: 1.4, minX: 320, maxX: 600, hp: 40, maxHp: 40, z: 4, hitTimer: 0 },
+    { x: 860, y: 426, w: 30, h: 44, vx: -1.6, minX: 750, maxX: 1240, hp: 50, maxHp: 50, z: 4, hitTimer: 0 },
+    { x: 1060, y: 216, w: 28, h: 44, vx: 1.2, minX: 1025, maxX: 1155, hp: 45, maxHp: 45, z: 16, hitTimer: 0 },
+    { x: 1520, y: 426, w: 32, h: 44, vx: 1.8, minX: 1410, maxX: 1820, hp: 65, maxHp: 65, z: 4, hitTimer: 0 },
+    { x: 1980, y: 426, w: 34, h: 46, vx: -2.0, minX: 1850, maxX: 2320, hp: 80, maxHp: 80, z: 4, hitTimer: 0 }
+  ];
+
+  bullets = [];
+  particles = [];
+}
+
+function tryJump() {
+  if (player.grounded || player.jumpsLeft > 0) {
+    const isDoubleJump = !player.grounded;
+    player.vy = -player.charSpec.jumpPower * (isDoubleJump ? 0.92 : 1.0);
+    player.grounded = false;
+    player.jumpsLeft--;
+    spawnParticles(
+      player.x + player.w / 2,
+      player.y + player.h,
+      isDoubleJump ? '#7ee787' : '#8b949e',
+      isDoubleJump ? 9 : 5
+    );
+  }
+}
+
+function switchWeapon(idx) {
+  if (player.unlockedWeapons[idx]) {
+    player.weapon = idx;
+  }
+}
+
+function cycleWeapon() {
+  for (let i = 1; i <= 3; i++) {
+    const next = (player.weapon + i) % 3;
+    if (player.unlockedWeapons[next]) {
+      player.weapon = next;
+      break;
+    }
+  }
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.8) * 5,
+      life: 22 + Math.random() * 14,
+      color
+    });
+  }
+}
+
+function playerAttack() {
+  if (player.attackTimer > 0) return;
+  const spec = player.charSpec;
+
+  if (player.weapon === 0) {
+    player.attackTimer = Math.round(14 * spec.cooldownMult);
+    checkMeleeHit(Math.round(38 * spec.rangeMult), Math.round(18 * spec.meleeMult));
+  } else if (player.weapon === 1) {
+    player.attackTimer = Math.round(18 * spec.cooldownMult);
+    checkMeleeHit(Math.round(68 * spec.rangeMult), Math.round(35 * spec.meleeMult));
+  } else if (player.weapon === 2) {
+    if (player.ammo > 0) {
+      player.ammo--;
+      player.attackTimer = Math.round(12 * spec.cooldownMult);
+      bullets.push({
+        x: player.facing === 1 ? player.x + player.w : player.x - 10,
+        y: player.y + 18,
+        vx: player.facing * 12.5,
+        life: 65,
+        dmg: Math.round(30 * spec.rangedMult)
+      });
+      state.shake = 3;
+    } else {
+      player.weapon = player.unlockedWeapons[1] ? 1 : 0;
+    }
+  }
+}
+
+function checkMeleeHit(range, dmg) {
+  const hitX = player.facing === 1 ? player.x + player.w : player.x - range;
+  const hitY = player.y + 4;
+  const hitW = range;
+  const hitH = player.h - 6;
+
+  enemies.forEach(en => {
+    if (en.hp <= 0) return;
+    if (rectOverlap(hitX, hitY, hitW, hitH, en.x, en.y, en.w, en.h)) {
+      damageEnemy(en, dmg);
+    }
+  });
+}
+
+function damageEnemy(en, dmg) {
+  en.hp -= dmg;
+  en.hitTimer = 8;
+  en.x += player.facing * 12;
+  state.shake = 5;
+  spawnParticles(en.x + en.w / 2, en.y + en.h / 2, '#ff7b72', 10);
+
+  if (en.hp <= 0) {
+    player.kills++;
+    player.score += 150;
+    player.gold += 35;
+    player.xp += 45;
+
+    // 거너 고유 패시브: 처치 시 탄약 자동 회복
+    if (player.charSpec.ammoOnKill > 0 && player.unlockedWeapons[2]) {
+      player.ammo = Math.min(player.maxAmmo, player.ammo + player.charSpec.ammoOnKill);
+    }
+
+    if (player.xp >= player.level * 100) {
+      player.xp -= player.level * 100;
+      player.level++;
+      player.maxHp += 20;
+      player.hp = player.maxHp;
+      state.healFlash = 15;
+    }
+    spawnParticles(en.x + en.w / 2, en.y + en.h / 2, '#f2cc60', 18);
+  }
+}
+
+function rectOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+function project25D(wx, wy, z) {
+  if (!state.depth3D) {
+    return { x: wx - camera.x, y: wy - camera.y, scale: 1 };
+  }
+  const screenX = wx - camera.x;
+  const screenY = wy - camera.y;
+  const cx = 480;
+  const cy = 270;
+  const factor = 1 / (1 + z * 0.012);
+  const px = cx + (screenX - cx) * factor;
+  const py = cy + (screenY - cy) * factor;
+  return { x: px, y: py, scale: factor };
+}
+
+function writeZBox(sx, sy, sw, sh, zNear, zFar) {
+  const x0 = Math.max(0, Math.floor((sx / 960) * Z_W));
+  const y0 = Math.max(0, Math.floor((sy / 540) * Z_H));
+  const x1 = Math.min(Z_W - 1, Math.ceil(((sx + sw) / 960) * Z_W));
+  const y1 = Math.min(Z_H - 1, Math.ceil(((sy + sh) / 540) * Z_H));
+
+  for (let y = y0; y <= y1; y++) {
+    const t = y1 > y0 ? (y - y0) / (y1 - y0) : 0;
+    const zVal = zNear + (zFar - zNear) * t * 0.25;
+    const row = y * Z_W;
+    for (let x = x0; x <= x1; x++) {
+      if (zVal < zBuffer[row + x]) {
+        zBuffer[row + x] = zVal;
+      }
+    }
+  }
+}
+
+function update() {
+  if (state.isSelecting) return;
+
+  let move = 0;
+  if (keys['ArrowLeft'] || keys['KeyA']) move -= 1;
+  if (keys['ArrowRight'] || keys['KeyD']) move += 1;
+
+  if (move !== 0) {
+    player.vx = move * player.charSpec.speed;
+    player.facing = move;
+  } else {
+    player.vx *= 0.78;
+  }
+
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > WORLD_W) player.x = WORLD_W - player.w;
+
+  // 플랫폼 충돌 및 점프 횟수 초기화
+  player.grounded = false;
+  for (const p of platforms) {
+    if (player.vy >= 0 &&
+        player.x + player.w > p.x && player.x < p.x + p.w &&
+        player.y + player.h >= p.y && player.y + player.h <= p.y + p.h + 14) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+      player.jumpsLeft = player.charSpec.maxJumps;
+    }
+  }
+
+  // 낙사 복귀
+  if (player.y > WORLD_H + 60) {
+    player.x = 120;
+    player.y = 320;
+    player.vy = 0;
+    player.jumpsLeft = player.charSpec.maxJumps;
+    player.hp = Math.max(15, player.hp - 20);
+    state.hitFlash = 14;
+  }
+
+  if (player.attackTimer > 0) player.attackTimer--;
+  if (player.invuln > 0) player.invuln--;
+  if (state.shake > 0) state.shake--;
+  if (state.hitFlash > 0) state.hitFlash--;
+  if (state.healFlash > 0) state.healFlash--;
+
+  // 아이템 수집
+  for (const it of items) {
+    if (it.collected) continue;
+    if (rectOverlap(player.x, player.y, player.w, player.h, it.x, it.y, it.w, it.h)) {
+      it.collected = true;
+      player.score += 100;
+      spawnParticles(it.x + it.w / 2, it.y + it.h / 2, '#58a6ff', 12);
+      if (it.type === 'sword') {
+        player.unlockedWeapons[1] = true;
+        player.weapon = 1;
+      } else if (it.type === 'gun') {
+        player.unlockedWeapons[2] = true;
+        player.weapon = 2;
+        player.ammo = Math.min(player.maxAmmo, player.ammo + 16);
+      } else if (it.type === 'ammo') {
+        player.ammo = Math.min(player.maxAmmo, player.ammo + 12);
+      } else if (it.type === 'gold') {
+        player.gold += 50;
+      } else if (it.type === 'heal') {
+        player.hp = Math.min(player.maxHp, player.hp + 45);
+        state.healFlash = 14;
+      }
+    }
+  }
+
+  // 총알 이동 및 적중
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.vx;
+    b.life--;
+    let hit = false;
+    for (const en of enemies) {
+      if (en.hp > 0 && rectOverlap(b.x, b.y, 10, 5, en.x, en.y, en.w, en.h)) {
+        damageEnemy(en, b.dmg);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || b.life <= 0) bullets.splice(i, 1);
+  }
+
+  // 적 AI 및 플레이어 충돌
+  for (const en of enemies) {
+    if (en.hp <= 0) continue;
+    if (en.hitTimer > 0) en.hitTimer--;
+    en.x += en.vx;
+    if (en.x < en.minX || en.x + en.w > en.maxX) en.vx *= -1;
+
+    if (player.invuln === 0 && rectOverlap(player.x, player.y, player.w, player.h, en.x, en.y, en.w, en.h)) {
+      player.hp = Math.max(0, player.hp - 15);
+      player.invuln = 45;
+      player.vy = -7;
+      state.shake = 7;
+      state.hitFlash = 18;
+      if (player.hp === 0) {
+        resetGame();
+        return;
+      }
+    }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    pt.x += pt.vx;
+    pt.y += pt.vy;
+    pt.vy += 0.25;
+    pt.life--;
+    if (pt.life <= 0) particles.splice(i, 1);
+  }
+
+  const targetCamX = Math.max(0, Math.min(WORLD_W - 960, player.x + player.w / 2 - 480));
+  camera.x += (targetCamX - camera.x) * 0.14;
+}
+
+function drawBox25D(g, wx, wy, ww, wh, zFront, depth, topColor, frontColor, sideColor) {
+  const fTL = project25D(wx, wy, zFront);
+  const fBR = project25D(wx + ww, wy + wh, zFront);
+  const fw = fBR.x - fTL.x;
+  const fh = fBR.y - fTL.y;
+
+  writeZBox(fTL.x, fTL.y, fw, fh, zFront, zFront + depth);
+
+  if (state.depth3D) {
+    const bTL = project25D(wx, wy, zFront + depth);
+    const bBR = project25D(wx + ww, wy + wh, zFront + depth);
+
+    g.fillStyle = topColor;
+    g.beginPath();
+    g.moveTo(fTL.x, fTL.y);
+    g.lineTo(fBR.x, fTL.y);
+    g.lineTo(bBR.x, bTL.y);
+    g.lineTo(bTL.x, bTL.y);
+    g.closePath();
+    g.fill();
+
+    g.fillStyle = sideColor;
+    if (bTL.x > fTL.x) {
+      g.beginPath();
+      g.moveTo(fTL.x, fTL.y);
+      g.lineTo(bTL.x, bTL.y);
+      g.lineTo(bTL.x, bBR.y);
+      g.lineTo(fTL.x, fBR.y);
+      g.closePath();
+      g.fill();
+    } else {
+      g.beginPath();
+      g.moveTo(fBR.x, fTL.y);
+      g.lineTo(bBR.x, bTL.y);
+      g.lineTo(bBR.x, bBR.y);
+      g.lineTo(fBR.x, fBR.y);
+      g.closePath();
+      g.fill();
+    }
+  }
+
+  g.fillStyle = frontColor;
+  g.fillRect(fTL.x, fTL.y, fw, fh);
+
+  if (state.renderMode === 'vector') {
+    g.strokeStyle = 'rgba(255,255,255,0.35)';
+    g.lineWidth = 1.5;
+    g.strokeRect(fTL.x, fTL.y, fw, fh);
+  }
+}
+
+function renderScene(g) {
+  zBuffer.fill(100);
+
+  const bgGrad = g.createLinearGradient(0, 0, 0, 540);
+  bgGrad.addColorStop(0, '#090d16');
+  bgGrad.addColorStop(1, '#16213e');
+  g.fillStyle = bgGrad;
+  g.fillRect(0, 0, 960, 540);
+
+  for (let i = 0; i < 12; i++) {
+    const px = i * 260 - (camera.x * 0.35) % 260;
+    const zVal = 45 + (i % 3) * 15;
+    const w = 54;
+    const h = 320 + (i % 2) * 80;
+    const py = 540 - h;
+    writeZBox(px, py, w, h, zVal, zVal + 20);
+    g.fillStyle = i % 2 === 0 ? '#11192e' : '#15203b';
+    g.fillRect(px, py, w, h);
+    if (state.depth3D) {
+      g.fillStyle = '#0c1222';
+      g.fillRect(px + w, py + 12, 16, h - 12);
+    }
+  }
+
+  if (state.uiMode === 'diegetic') {
+    const boardX = 180 - camera.x * 0.6;
+    g.fillStyle = 'rgba(13, 17, 23, 0.85)';
+    g.strokeStyle = '#58a6ff';
+    g.lineWidth = 2;
+    g.fillRect(boardX, 68, 300, 84);
+    g.strokeRect(boardX, 68, 300, 84);
+    g.fillStyle = '#58a6ff';
+    g.font = 'bold 13px sans-serif';
+    g.fillText('[WORLD MONITOR] QUEST & STATUS', boardX + 12, 90);
+    g.fillStyle = '#e6edf3';
+    g.font = '12px sans-serif';
+    g.fillText(`목표: 적 처치 (${player.kills}/${player.questTarget})  |  점수: ${player.score}`, boardX + 12, 114);
+    g.fillStyle = '#f2cc60';
+    g.fillText(`골드: ${player.gold}G  |  LV.${player.level} (${player.charSpec.name})`, boardX + 12, 136);
+  }
+
+  for (const p of platforms) {
+    drawBox25D(g, p.x, p.y, p.w, p.h, p.z, p.depth, '#56d364', p.color, p.sideColor);
+  }
+
+  const bob = Math.sin(performance.now() * 0.006) * 4;
+  for (const it of items) {
+    if (it.collected) continue;
+    let cTop = '#79c0ff', cFront = '#58a6ff', cSide = '#1f6feb';
+    if (it.type === 'sword') { cTop = '#e6edf3'; cFront = '#8b949e'; cSide = '#484f58'; }
+    else if (it.type === 'gun') { cTop = '#d2a8ff'; cFront = '#a371f7'; cSide = '#6e40c9'; }
+    else if (it.type === 'gold') { cTop = '#ffe082'; cFront = '#f2cc60'; cSide = '#b08800'; }
+    else if (it.type === 'heal') { cTop = '#7ee787'; cFront = '#3fb950'; cSide = '#196c2e'; }
+
+    drawBox25D(g, it.x, it.y + bob, it.w, it.h, it.z, 14, cTop, cFront, cSide);
+
+    const pos = project25D(it.x, it.y + bob - 8, it.z);
+    g.fillStyle = '#fff';
+    g.font = 'bold 11px sans-serif';
+    g.fillText(it.label, pos.x - 10, pos.y);
+  }
+
+  for (const en of enemies) {
+    if (en.hp <= 0) continue;
+    const isHit = en.hitTimer > 0;
+    drawBox25D(
+      g, en.x, en.y, en.w, en.h, en.z, 22,
+      isHit ? '#ffffff' : '#ffa198',
+      isHit ? '#ff7b72' : '#da3633',
+      '#8e1519'
+    );
+    const eyePos = project25D(en.x + (en.vx >= 0 ? 18 : 4), en.y + 10, en.z);
+    g.fillStyle = '#fff';
+    g.fillRect(eyePos.x, eyePos.y, 6, 5);
+
+    const barPos = project25D(en.x, en.y - 10, en.z);
+    g.fillStyle = '#21262d';
+    g.fillRect(barPos.x, barPos.y, en.w, 5);
+    g.fillStyle = '#ff7b72';
+    g.fillRect(barPos.x, barPos.y, en.w * (en.hp / en.maxHp), 5);
+  }
+
+  // 플레이어 렌더링 (선택된 캐릭터 색상 반영)
+  const cCol = player.charSpec.colors;
+  if (player.invuln % 4 < 2) {
+    drawBox25D(g, player.x, player.y, player.w, player.h, 2, 20, cCol.top, cCol.front, cCol.side);
+
+    if (state.uiMode === 'diegetic') {
+      const packX = player.facing === 1 ? player.x - 9 : player.x + player.w + 1;
+      const pPos = project25D(packX, player.y + 8, 2);
+      g.fillStyle = '#161b22';
+      g.fillRect(pPos.x, pPos.y, 8, 28);
+      const hpH = 26 * (player.hp / player.maxHp);
+      g.fillStyle = '#3fb950';
+      g.fillRect(pPos.x + 1, pPos.y + 27 - hpH, 6, hpH);
+    }
+
+    const vPos = project25D(player.x + (player.facing === 1 ? 14 : 3), player.y + 8, 2);
+    g.fillStyle = cCol.visor;
+    g.fillRect(vPos.x, vPos.y, 11, 6);
+
+    const wPos = project25D(
+      player.facing === 1 ? player.x + player.w : player.x - 16,
+      player.y + 18,
+      2
+    );
+    if (player.weapon === 0) {
+      const punchOffset = player.attackTimer > 0 ? player.facing * 16 : 0;
+      g.fillStyle = '#f0883e';
+      g.fillRect(wPos.x + punchOffset + 4, wPos.y, 10, 10);
+    } else if (player.weapon === 1) {
+      const reach = Math.round(52 * player.charSpec.rangeMult);
+      g.fillStyle = '#c9d1d9';
+      if (player.attackTimer > 0) {
+        g.fillStyle = 'rgba(121, 192, 255, 0.75)';
+        g.fillRect(wPos.x + (player.facing === 1 ? 0 : -(reach - 16)), wPos.y - 14, reach, 34);
+      } else {
+        g.fillRect(wPos.x + 4, wPos.y - 16, 6, 24);
+      }
+    } else if (player.weapon === 2) {
+      g.fillStyle = '#a371f7';
+      g.fillRect(wPos.x, wPos.y, 18, 8);
+    }
+  }
+
+  for (const b of bullets) {
+    const bPos = project25D(b.x, b.y, 2);
+    g.fillStyle = '#d2a8ff';
+    g.fillRect(bPos.x, bPos.y, 12, 5);
+  }
+
+  for (const pt of particles) {
+    const pPos = project25D(pt.x, pt.y, 2);
+    g.fillStyle = pt.color;
+    g.fillRect(pPos.x, pPos.y, 4, 4);
+  }
+}
+
+function renderZBufferOverlay() {
+  const data = zImgData.data;
+  for (let i = 0; i < Z_W * Z_H; i++) {
+    const z = Math.min(100, Math.max(0, zBuffer[i]));
+    const norm = 1 - z / 100;
+    const idx = i * 4;
+    data[idx] = Math.floor(norm * norm * 180);
+    data[idx + 1] = Math.floor(norm * 245);
+    data[idx + 2] = Math.floor(40 + norm * 215);
+    data[idx + 3] = 255;
+  }
+  zCtx.putImageData(zImgData, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(zCanvas, 0, 0, 960, 540);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(340, 12, 280, 26);
+  ctx.fillStyle = '#79c0ff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('Z-BUFFER DEPTH MAP (밝음: 근경 / 어두움: 원경)', 352, 29);
+}
+
+function renderUI() {
+  const weaponNames = ['맨손', '강철 검', '플라즈마 총'];
+  const ammoText = player.weapon === 2 ? `${player.ammo}/${player.maxAmmo}` : '∞';
+  const mode = state.uiMode;
+
+  if (mode === 'meta') {
+    if (player.hp < player.maxHp * 0.35 || state.hitFlash > 0) {
+      const grad = ctx.createRadialGradient(480, 270, 220, 480, 270, 520);
+      grad.addColorStop(0, 'rgba(218, 54, 51, 0)');
+      grad.addColorStop(1, `rgba(218, 54, 51, ${state.hitFlash > 0 ? 0.65 : 0.35})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 960, 540);
+    }
+    if (state.healFlash > 0) {
+      ctx.strokeStyle = 'rgba(63, 185, 80, 0.7)';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(0, 0, 960, 540);
+    }
+  }
+
+  if (mode === 'spatial') {
+    const pPos = project25D(player.x + player.w / 2, player.y - 24, 2);
+    ctx.fillStyle = 'rgba(13,17,23,0.85)';
+    ctx.fillRect(pPos.x - 46, pPos.y - 16, 92, 18);
+    ctx.fillStyle = '#3fb950';
+    ctx.fillRect(pPos.x - 44, pPos.y - 14, 88 * (player.hp / player.maxHp), 6);
+    ctx.fillStyle = '#d2a8ff';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(`${weaponNames[player.weapon]} (${ammoText})`, pPos.x - 42, pPos.y - 1);
+  }
+
+  ctx.save();
+  if (mode !== 'nondiegetic') {
+    ctx.globalAlpha = 0.85;
+  }
+
+  // 좌측 상단: 캐릭터 이름 + 체력 + 무기/탄약 + 경험치
+  ctx.fillStyle = 'rgba(13, 17, 23, 0.84)';
+  ctx.strokeStyle = '#30363d';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(14, 14, 250, 122);
+  ctx.strokeRect(14, 14, 250, 122);
+
+  ctx.fillStyle = player.charSpec.colors.top;
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText(`클래스: ${player.charSpec.name}`, 24, 33);
+
+  ctx.fillStyle = '#e6edf3';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(`HP: ${player.hp} / ${player.maxHp}`, 24, 52);
+  ctx.fillStyle = '#21262d';
+  ctx.fillRect(24, 57, 226, 9);
+  ctx.fillStyle = player.hp > player.maxHp * 0.3 ? '#3fb950' : '#f85149';
+  ctx.fillRect(24, 57, 226 * (player.hp / player.maxHp), 9);
+
+  ctx.fillStyle = '#79c0ff';
+  ctx.fillText(`무기: ${weaponNames[player.weapon]}   탄약: ${ammoText}`, 24, 84);
+
+  ctx.fillStyle = '#f2cc60';
+  ctx.fillText(`LV.${player.level}  EXP: ${player.xp}/${player.level * 100}`, 24, 105);
+  ctx.fillStyle = '#21262d';
+  ctx.fillRect(24, 111, 226, 7);
+  ctx.fillStyle = '#f2cc60';
+  ctx.fillRect(24, 111, 226 * (player.xp / (player.level * 100)), 7);
+
+  // 우측 상단: 미니맵 + 점수 / 골드 / FPS
+  ctx.fillStyle = 'rgba(13, 17, 23, 0.84)';
+  ctx.fillRect(726, 14, 220, 118);
+  ctx.strokeRect(726, 14, 220, 118);
+
+  const mmX = 736, mmY = 24, mmW = 200, mmH = 44;
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(mmX, mmY, mmW, mmH);
+  ctx.strokeStyle = '#30363d';
+  ctx.strokeRect(mmX, mmY, mmW, mmH);
+
+  ctx.fillStyle = '#388bfd';
+  for (const p of platforms) {
+    ctx.fillRect(mmX + (p.x / WORLD_W) * mmW, mmY + (p.y / WORLD_H) * mmH, Math.max(2, (p.w / WORLD_W) * mmW), 2);
+  }
+  ctx.fillStyle = '#f85149';
+  for (const en of enemies) {
+    if (en.hp > 0) ctx.fillRect(mmX + (en.x / WORLD_W) * mmW, mmY + (en.y / WORLD_H) * mmH - 2, 3, 3);
+  }
+  ctx.fillStyle = '#3fb950';
+  ctx.fillRect(mmX + (player.x / WORLD_W) * mmW, mmY + (player.y / WORLD_H) * mmH - 3, 4, 4);
+
+  ctx.fillStyle = '#e6edf3';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(`점수: ${player.score}   골드: ${player.gold}G`, 736, 86);
+  ctx.fillStyle = '#8b949e';
+  ctx.fillText(`FPS: ${state.fps}   UI: ${mode.toUpperCase()}`, 736, 106);
+
+  // 중앙 상단: 퀘스트 목표
+  ctx.fillStyle = 'rgba(13, 17, 23, 0.84)';
+  ctx.fillRect(350, 48, 260, 34);
+  ctx.strokeRect(350, 48, 260, 34);
+  const questDone = player.kills >= player.questTarget;
+  ctx.fillStyle = questDone ? '#3fb950' : '#f2cc60';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(
+    questDone ? '★ 퀘스트 완료! 모든 적 제압 성공 ★' : `퀘스트 목표: 적 처치 (${player.kills} / ${player.questTarget})`,
+    364, 69
+  );
+
+  ctx.restore();
+}
+
+function loop(now) {
+  state.frameCount++;
+  if (now - state.fpsTimer >= 1000) {
+    state.fps = state.frameCount;
+    state.frameCount = 0;
+    state.fpsTimer = now;
+  }
+
+  update();
+
+  ctx.save();
+  if (state.shake > 0) {
+    ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+  }
+
+  if (state.renderMode === 'raster') {
+    rCtx.save();
+    rCtx.scale(RASTER_W / 960, RASTER_H / 540);
+    renderScene(rCtx);
+    rCtx.restore();
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(rasterCanvas, 0, 0, 960, 540);
+  } else {
+    ctx.imageSmoothingEnabled = true;
+    renderScene(ctx);
+  }
+
+  if (state.zBufferView) {
+    renderZBufferOverlay();
+  }
+
+  renderUI();
+  ctx.restore();
+
+  requestAnimationFrame(loop);
+}
+
+resetGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

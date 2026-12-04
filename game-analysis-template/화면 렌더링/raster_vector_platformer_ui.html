@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>래스터/벡터 & UI 스타일 전환 플랫포머 게임</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background-color: #121218;
+    color: #f0f0f5;
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    background: #1e1e2a;
+    padding: 12px 18px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    border: 1px solid #323246;
+    align-items: center;
+    justify-content: center;
+    max-width: 960px;
+    width: 100%;
+  }
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #14141d;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #2a2a3d;
+  }
+  .control-label {
+    font-size: 13px;
+    font-weight: bold;
+    color: #a0a0c0;
+    margin-right: 4px;
+  }
+  button {
+    background: #2b2b3d;
+    color: #d0d0e0;
+    border: 1px solid #444460;
+    padding: 6px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: bold;
+    transition: all 0.15s;
+  }
+  button:hover { background: #3a3a52; }
+  button.active {
+    background: #4f46e5;
+    color: #ffffff;
+    border-color: #818cf8;
+    box-shadow: 0 0 8px rgba(79, 70, 229, 0.5);
+  }
+  .game-wrapper {
+    position: relative;
+    width: 960px;
+    height: 540px;
+    border: 3px solid #3f3f5a;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #0d0d14;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.6);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .help-bar {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #9ca3af;
+    display: flex;
+    gap: 20px;
+    background: #1a1a24;
+    padding: 8px 16px;
+    border-radius: 6px;
+  }
+  .help-bar span strong { color: #e5e7eb; }
+</style>
+</head>
+<body>
+
+<div class="controls-bar">
+  <div class="control-group">
+    <span class="control-label">렌더링 방식:</span>
+    <button id="btn-raster" class="active" onclick="setRenderMode('raster')">래스터 (픽셀 아트)</button>
+    <button id="btn-vector" onclick="setRenderMode('vector')">벡터 (도형/선)</button>
+  </div>
+
+  <div class="control-group">
+    <span class="control-label">UI 표현 방식:</span>
+    <button id="btn-ui-nondiegetic" class="active" onclick="setUiMode('nondiegetic')">비디제틱 (고정 HUD)</button>
+    <button id="btn-ui-spatial" onclick="setUiMode('spatial')">공간형 (월드 배치)</button>
+    <button id="btn-ui-diegetic" onclick="setUiMode('diegetic')">디제틱 (장비/환경 내장)</button>
+    <button id="btn-ui-meta" onclick="setUiMode('meta')">메타 (화면 효과/연출)</button>
+  </div>
+</div>
+
+<div class="game-wrapper">
+  <canvas id="gameCanvas" width="960" height="540"></canvas>
+</div>
+
+<div class="help-bar">
+  <span><strong>이동:</strong> A / D 또는 좌우 방향키</span>
+  <span><strong>점프:</strong> W / 스페이스바</span>
+  <span><strong>공격:</strong> J 또는 마우스 클릭 (맨손 -> 무기 획득 시 사격/검격)</span>
+  <span><strong>상호작용/무기 줍기:</strong> E 또는 무기 접촉</span>
+  <span><strong>재시작:</strong> R</span>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let renderMode = 'raster'; // 'raster' | 'vector'
+let uiMode = 'nondiegetic'; // 'nondiegetic' | 'spatial' | 'diegetic' | 'meta'
+
+function setRenderMode(mode) {
+  renderMode = mode;
+  document.getElementById('btn-raster').classList.toggle('active', mode === 'raster');
+  document.getElementById('btn-vector').classList.toggle('active', mode === 'vector');
+}
+
+function setUiMode(mode) {
+  uiMode = mode;
+  ['nondiegetic', 'spatial', 'diegetic', 'meta'].forEach(m => {
+    document.getElementById('btn-ui-' + m).classList.toggle('active', m === mode);
+  });
+}
+
+// 오프스크린 캔버스 (래스터 저해상도 픽셀화 효과용)
+const lowResCanvas = document.createElement('canvas');
+lowResCanvas.width = 320;
+lowResCanvas.height = 180;
+const lowCtx = lowResCanvas.getContext('2d');
+
+// 게임 상태 및 데이터
+const WORLD_WIDTH = 2400;
+const WORLD_HEIGHT = 540;
+const GRAVITY = 0.55;
+
+let keys = {};
+let mouse = { x: 0, y: 0, clicked: false };
+let lastTime = performance.now();
+let fps = 60;
+let frameCount = 0;
+let fpsTimer = 0;
+
+let gameState = {
+  score: 0,
+  gold: 0,
+  exp: 0,
+  maxExp: 100,
+  level: 1,
+  questProgress: 0,
+  questTarget: 5,
+  questTitle: "적 5마리 처치 및 보물상자 열기",
+  chestOpened: false,
+  gameOver: false,
+  victory: false,
+  screenShake: 0,
+  damageFlash: 0,
+  healFlash: 0
+};
+
+let player = {
+  x: 100,
+  y: 350,
+  w: 28,
+  h: 44,
+  vx: 0,
+  vy: 0,
+  speed: 4.2,
+  jumpForce: -11.5,
+  grounded: false,
+  facing: 1,
+  hp: 100,
+  maxHp: 100,
+  weapon: 'fist', // 'fist' | 'sword' | 'blaster'
+  ammo: 0,
+  maxAmmo: 20,
+  attackCooldown: 0,
+  attackAnim: 0,
+  invuln: 0
+};
+
+let platforms = [
+  { x: 0, y: 480, w: 2400, h: 60 },
+  { x: 260, y: 390, w: 160, h: 18 },
+  { x: 500, y: 310, w: 180, h: 18 },
+  { x: 760, y: 380, w: 160, h: 18 },
+  { x: 1020, y: 290, w: 200, h: 18 },
+  { x: 1320, y: 370, w: 180, h: 18 },
+  { x: 1600, y: 280, w: 220, h: 18 },
+  { x: 1920, y: 360, w: 200, h: 18 }
+];
+
+let weaponPickups = [
+  { x: 320, y: 355, type: 'sword', name: '강철 검', collected: false },
+  { x: 820, y: 345, type: 'blaster', name: '플라즈마 총', collected: false },
+  { x: 1390, y: 335, type: 'ammo', name: '탄약 팩 (+15)', collected: false },
+  { x: 1980, y: 325, type: 'ammo', name: '탄약 팩 (+15)', collected: false }
+];
+
+let chest = { x: 2260, y: 440, w: 40, h: 40, opened: false };
+
+let enemies = [];
+let projectiles = [];
+let particles = [];
+let floatingTexts = [];
+let cameraX = 0;
+
+function initGame() {
+  gameState = {
+    score: 0, gold: 0, exp: 0, maxExp: 100, level: 1,
+    questProgress: 0, questTarget: 5,
+    questTitle: "적 5마리 처치 및 보물상자 열기",
+    chestOpened: false, gameOver: false, victory: false,
+    screenShake: 0, damageFlash: 0, healFlash: 0
+  };
+  player.x = 100; player.y = 350; player.vx = 0; player.vy = 0;
+  player.hp = 100; player.weapon = 'fist'; player.ammo = 0; player.invuln = 0;
+  weaponPickups.forEach(w => w.collected = false);
+  chest.opened = false;
+  projectiles = [];
+  particles = [];
+  floatingTexts = [];
+  enemies = [
+    { x: 450, y: 440, w: 30, h: 40, vx: 1.5, minX: 350, maxX: 600, hp: 30, maxHp: 30, hitFlash: 0 },
+    { x: 560, y: 270, w: 30, h: 40, vx: 1.2, minX: 500, maxX: 650, hp: 30, maxHp: 30, hitFlash: 0 },
+    { x: 920, y: 440, w: 32, h: 42, vx: 1.8, minX: 800, maxX: 1100, hp: 45, maxHp: 45, hitFlash: 0 },
+    { x: 1100, y: 250, w: 30, h: 40, vx: 1.4, minX: 1020, maxX: 1190, hp: 45, maxHp: 45, hitFlash: 0 },
+    { x: 1480, y: 440, w: 34, h: 44, vx: 2.0, minX: 1350, maxX: 1700, hp: 60, maxHp: 60, hitFlash: 0 },
+    { x: 1680, y: 240, w: 32, h: 42, vx: 1.5, minX: 1600, maxX: 1790, hp: 60, maxHp: 60, hitFlash: 0 },
+    { x: 2050, y: 440, w: 36, h: 46, vx: 2.2, minX: 1900, maxX: 2220, hp: 80, maxHp: 80, hitFlash: 0 }
+  ];
+}
+
+initGame();
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyJ') triggerAttack();
+  if (e.code === 'KeyE') interact();
+  if (e.code === 'KeyR') initGame();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+canvas.addEventListener('mousedown', e => {
+  triggerAttack();
+});
+
+function spawnParticles(x, y, color, count = 8) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.8) * 6,
+      life: 25 + Math.random() * 15,
+      color,
+      size: 3 + Math.random() * 3
+    });
+  }
+}
+
+function addFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life: 45 });
+}
+
+function gainRewards(score, gold, exp, x, y) {
+  gameState.score += score;
+  gameState.gold += gold;
+  gameState.exp += exp;
+  addFloatingText(x, y - 15, `+${gold}G  +${exp}EXP`, '#fde047');
+  if (gameState.exp >= gameState.maxExp) {
+    gameState.exp -= gameState.maxExp;
+    gameState.level++;
+    gameState.maxExp = Math.floor(gameState.maxExp * 1.3);
+    player.maxHp += 20;
+    player.hp = player.maxHp;
+    gameState.healFlash = 20;
+    addFloatingText(player.x, player.y - 35, 'LEVEL UP!', '#38bdf8');
+  }
+}
+
+function triggerAttack() {
+  if (gameState.gameOver || gameState.victory || player.attackCooldown > 0) return;
+
+  if (player.weapon === 'fist') {
+    player.attackCooldown = 18;
+    player.attackAnim = 12;
+    meleeHit(42, 15, '#f8fafc');
+  } else if (player.weapon === 'sword') {
+    player.attackCooldown = 22;
+    player.attackAnim = 15;
+    meleeHit(68, 30, '#60a5fa');
+  } else if (player.weapon === 'blaster') {
+    if (player.ammo > 0) {
+      player.ammo--;
+      player.attackCooldown = 14;
+      player.attackAnim = 8;
+      projectiles.push({
+        x: player.facing === 1 ? player.x + player.w : player.x - 10,
+        y: player.y + 18,
+        vx: player.facing * 11,
+        damage: 25,
+        life: 60
+      });
+      spawnParticles(player.facing === 1 ? player.x + player.w : player.x, player.y + 18, '#38bdf8', 4);
+    } else {
+      // 탄약 소진 시 근접 개머리판 타격
+      player.attackCooldown = 20;
+      player.attackAnim = 10;
+      meleeHit(40, 12, '#94a3b8');
+      addFloatingText(player.x, player.y - 10, '탄약 부족! (근접 공격)', '#f87171');
+    }
+  }
+}
+
+function meleeHit(range, damage, color) {
+  const hitX = player.facing === 1 ? player.x + player.w : player.x - range;
+  const hitY = player.y;
+  const hitH = player.h;
+
+  enemies.forEach(en => {
+    if (hitX < en.x + en.w && hitX + range > en.x && hitY < en.y + en.h && hitY + hitH > en.y) {
+      damageEnemy(en, damage, color);
+    }
+  });
+}
+
+function damageEnemy(en, dmg, color) {
+  en.hp -= dmg;
+  en.hitFlash = 8;
+  gameState.screenShake = 5;
+  spawnParticles(en.x + en.w / 2, en.y + en.h / 2, color, 8);
+  addFloatingText(en.x + en.w / 2, en.y, `-${dmg}`, '#fca5a5');
+
+  if (en.hp <= 0) {
+    gameState.questProgress = Math.min(gameState.questTarget, gameState.questProgress + 1);
+    gainRewards(150, 25, 40, en.x, en.y);
+    spawnParticles(en.x + en.w / 2, en.y + en.h / 2, '#ef4444', 16);
+  }
+}
+
+function interact() {
+  weaponPickups.forEach(wp => {
+    if (!wp.collected && Math.abs((player.x + player.w/2) - wp.x) < 45 && Math.abs((player.y + player.h/2) - wp.y) < 45) {
+      collectPickup(wp);
+    }
+  });
+  if (!chest.opened && Math.abs((player.x + player.w/2) - (chest.x + chest.w/2)) < 55) {
+    if (gameState.questProgress >= gameState.questTarget) {
+      chest.opened = true;
+      gameState.chestOpened = true;
+      gameState.victory = true;
+      gainRewards(1000, 500, 200, chest.x, chest.y);
+      spawnParticles(chest.x + 20, chest.y + 20, '#facc15', 30);
+    } else {
+      addFloatingText(chest.x, chest.y - 15, `적 ${gameState.questTarget - gameState.questProgress}마리 더 처치 필요!`, '#fbbf24');
+    }
+  }
+}
+
+function collectPickup(wp) {
+  wp.collected = true;
+  if (wp.type === 'sword') {
+    player.weapon = 'sword';
+    addFloatingText(player.x, player.y - 20, '강철 검 장착! (근접 강화)', '#60a5fa');
+  } else if (wp.type === 'blaster') {
+    player.weapon = 'blaster';
+    player.ammo = player.maxAmmo;
+    addFloatingText(player.x, player.y - 20, '플라즈마 총 장착! (원거리 사격)', '#38bdf8');
+  } else if (wp.type === 'ammo') {
+    player.ammo = Math.min(player.maxAmmo, player.ammo + 15);
+    addFloatingText(player.x, player.y - 20, '탄약 충전 +15', '#4ade80');
+  }
+  spawnParticles(wp.x, wp.y, '#38bdf8', 12);
+}
+
+function update() {
+  if (gameState.gameOver || gameState.victory) return;
+
+  // 플레이어 이동
+  if (keys['KeyA'] || keys['ArrowLeft']) {
+    player.vx = -player.speed;
+    player.facing = -1;
+  } else if (keys['KeyD'] || keys['ArrowRight']) {
+    player.vx = player.speed;
+    player.facing = 1;
+  } else {
+    player.vx *= 0.8;
+  }
+
+  if ((keys['KeyW'] || keys['ArrowUp'] || keys['Space']) && player.grounded) {
+    player.vy = player.jumpForce;
+    player.grounded = false;
+    spawnParticles(player.x + player.w/2, player.y + player.h, '#94a3b8', 5);
+  }
+
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // 월드 경계
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > WORLD_WIDTH) player.x = WORLD_WIDTH - player.w;
+
+  // 플랫폼 충돌
+  player.grounded = false;
+  platforms.forEach(plat => {
+    if (player.vy >= 0 &&
+        player.x + player.w > plat.x && player.x < plat.x + plat.w &&
+        player.y + player.h >= plat.y && player.y + player.h - player.vy <= plat.y + 12) {
+      player.y = plat.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    }
+  });
+
+  // 자동 무기 접촉 획득
+  weaponPickups.forEach(wp => {
+    if (!wp.collected && Math.abs((player.x + player.w/2) - wp.x) < 32 && Math.abs((player.y + player.h/2) - wp.y) < 32) {
+      collectPickup(wp);
+    }
+  });
+
+  // 쿨다운 및 타이머
+  if (player.attackCooldown > 0) player.attackCooldown--;
+  if (player.attackAnim > 0) player.attackAnim--;
+  if (player.invuln > 0) player.invuln--;
+  if (gameState.screenShake > 0) gameState.screenShake--;
+  if (gameState.damageFlash > 0) gameState.damageFlash--;
+  if (gameState.healFlash > 0) gameState.healFlash--;
+
+  // 투사체 업데이트
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    let p = projectiles[i];
+    p.x += p.vx;
+    p.life--;
+    let hit = false;
+    enemies.forEach(en => {
+      if (!hit && p.x > en.x && p.x < en.x + en.w && p.y > en.y && p.y < en.y + en.h) {
+        damageEnemy(en, p.damage, '#38bdf8');
+        hit = true;
+      }
+    });
+    if (hit || p.life <= 0) projectiles.splice(i, 1);
+  }
+
+  // 적 업데이트
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    let en = enemies[i];
+    if (en.hp <= 0) {
+      enemies.splice(i, 1);
+      continue;
+    }
+    en.x += en.vx;
+    if (en.x < en.minX || en.x + en.w > en.maxX) en.vx *= -1;
+    if (en.hitFlash > 0) en.hitFlash--;
+
+    // 플레이어 피격
+    if (player.invuln === 0 &&
+        player.x < en.x + en.w && player.x + player.w > en.x &&
+        player.y < en.y + en.h && player.y + player.h > en.y) {
+      player.hp = Math.max(0, player.hp - 15);
+      player.invuln = 45;
+      player.vy = -6;
+      player.vx = (player.x < en.x ? -6 : 6);
+      gameState.screenShake = 10;
+      gameState.damageFlash = 18;
+      addFloatingText(player.x, player.y - 10, '-15 HP', '#ef4444');
+      if (player.hp <= 0) {
+        gameState.gameOver = true;
+      }
+    }
+  }
+
+  // 파티클 & 텍스트
+  for (let i = particles.length - 1; i >= 0; i--) {
+    let pt = particles[i];
+    pt.x += pt.vx;
+    pt.y += pt.vy;
+    pt.vy += 0.2;
+    pt.life--;
+    if (pt.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    let ft = floatingTexts[i];
+    ft.y -= 0.8;
+    ft.life--;
+    if (ft.life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  // 카메라 추적
+  let targetCamX = player.x - canvas.width * 0.35;
+  targetCamX = Math.max(0, Math.min(WORLD_WIDTH - canvas.width, targetCamX));
+  cameraX += (targetCamX - cameraX) * 0.1;
+}
+
+// ==========================================
+// 월드 렌더링 (래스터 vs 벡터 분기)
+// ==========================================
+function drawWorld(targetCtx, scale) {
+  targetCtx.save();
+  targetCtx.scale(scale, scale);
+
+  // 배경
+  if (renderMode === 'raster') {
+    targetCtx.fillStyle = '#181825';
+    targetCtx.fillRect(0, 0, 960, 540);
+    // 픽셀 원경 산/벽돌 패턴
+    targetCtx.fillStyle = '#232336';
+    for (let i = 0; i < 15; i++) {
+      let bx = ((i * 180 - cameraX * 0.3) % 1200 + 1200) % 1200 - 100;
+      targetCtx.fillRect(bx, 220 + (i % 3) * 40, 120, 320);
+    }
+  } else {
+    // 벡터 스타일 배경 (네온 그리드 & 기하학 원경)
+    targetCtx.fillStyle = '#090d16';
+    targetCtx.fillRect(0, 0, 960, 540);
+    targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+    targetCtx.lineWidth = 1;
+    let gridOffset = -(cameraX * 0.5) % 40;
+    for (let x = gridOffset; x < 960; x += 40) {
+      targetCtx.beginPath(); targetCtx.moveTo(x, 0); targetCtx.lineTo(x, 540); targetCtx.stroke();
+    }
+    for (let y = 0; y < 540; y += 40) {
+      targetCtx.beginPath(); targetCtx.moveTo(0, y); targetCtx.lineTo(960, y); targetCtx.stroke();
+    }
+  }
+
+  let shakeX = gameState.screenShake > 0 ? (Math.random() - 0.5) * gameState.screenShake : 0;
+  let shakeY = gameState.screenShake > 0 ? (Math.random() - 0.5) * gameState.screenShake : 0;
+  targetCtx.translate(-cameraX + shakeX, shakeY);
+
+  // 플랫폼 그리기
+  platforms.forEach(plat => {
+    if (renderMode === 'raster') {
+      targetCtx.fillStyle = '#3b4252';
+      targetCtx.fillRect(plat.x, plat.y, plat.w, plat.h);
+      targetCtx.fillStyle = '#88c0d0';
+      targetCtx.fillRect(plat.x, plat.y, plat.w, 6);
+      // 픽셀 타일 눈금
+      targetCtx.fillStyle = '#2e3440';
+      for (let tx = plat.x; tx < plat.x + plat.w; tx += 16) {
+        targetCtx.fillRect(tx, plat.y + 6, 2, plat.h - 6);
+      }
+    } else {
+      targetCtx.strokeStyle = '#38bdf8';
+      targetCtx.lineWidth = 2.5;
+      targetCtx.fillStyle = 'rgba(56, 189, 248, 0.1)';
+      targetCtx.beginPath();
+      targetCtx.rect(plat.x, plat.y, plat.w, plat.h);
+      targetCtx.fill();
+      targetCtx.stroke();
+    }
+  });
+
+  // 보물상자
+  if (renderMode === 'raster') {
+    targetCtx.fillStyle = chest.opened ? '#78716c' : '#d97706';
+    targetCtx.fillRect(chest.x, chest.y, chest.w, chest.h);
+    targetCtx.fillStyle = '#fbbf24';
+    targetCtx.fillRect(chest.x + 16, chest.y + 14, 8, 10);
+  } else {
+    targetCtx.strokeStyle = chest.opened ? '#94a3b8' : '#facc15';
+    targetCtx.lineWidth = 2.5;
+    targetCtx.strokeRect(chest.x, chest.y, chest.w, chest.h);
+    targetCtx.beginPath();
+    targetCtx.moveTo(chest.x, chest.y + 15);
+    targetCtx.lineTo(chest.x + chest.w, chest.y + 15);
+    targetCtx.stroke();
+  }
+
+  // 무기 픽업 아이템
+  weaponPickups.forEach(wp => {
+    if (wp.collected) return;
+    let bob = Math.sin(performance.now() * 0.005) * 4;
+    if (renderMode === 'raster') {
+      targetCtx.fillStyle = wp.type === 'sword' ? '#93c5fd' : (wp.type === 'blaster' ? '#38bdf8' : '#4ade80');
+      targetCtx.fillRect(wp.x - 10, wp.y - 10 + bob, 20, 20);
+      targetCtx.fillStyle = '#ffffff';
+      targetCtx.fillRect(wp.x - 4, wp.y - 4 + bob, 8, 8);
+    } else {
+      targetCtx.strokeStyle = wp.type === 'sword' ? '#60a5fa' : (wp.type === 'blaster' ? '#22d3ee' : '#4ade80');
+      targetCtx.lineWidth = 2;
+      targetCtx.beginPath();
+      targetCtx.arc(wp.x, wp.y + bob, 12, 0, Math.PI * 2);
+      targetCtx.stroke();
+    }
+  });
+
+  // 적 그리기
+  enemies.forEach(en => {
+    if (renderMode === 'raster') {
+      targetCtx.fillStyle = en.hitFlash > 0 ? '#ffffff' : '#ef4444';
+      targetCtx.fillRect(en.x, en.y, en.w, en.h);
+      // 픽셀 눈
+      targetCtx.fillStyle = '#fef08a';
+      let eyeX = en.vx > 0 ? en.x + en.w - 10 : en.x + 4;
+      targetCtx.fillRect(eyeX, en.y + 10, 6, 6);
+    } else {
+      targetCtx.strokeStyle = en.hitFlash > 0 ? '#ffffff' : '#f43f5e';
+      targetCtx.fillStyle = 'rgba(244, 63, 94, 0.18)';
+      targetCtx.lineWidth = 2.5;
+      targetCtx.beginPath();
+      targetCtx.moveTo(en.x + en.w / 2, en.y);
+      targetCtx.lineTo(en.x + en.w, en.y + en.h);
+      targetCtx.lineTo(en.x, en.y + en.h);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.stroke();
+    }
+  });
+
+  // 플레이어 그리기
+  if (player.invuln % 4 < 2) {
+    if (renderMode === 'raster') {
+      // 픽셀 캐릭터
+      targetCtx.fillStyle = '#3b82f6'; // 몸통
+      targetCtx.fillRect(player.x, player.y + 12, player.w, player.h - 12);
+      targetCtx.fillStyle = '#fed7aa'; // 얼굴
+      targetCtx.fillRect(player.x + 4, player.y, player.w - 8, 14);
+      targetCtx.fillStyle = '#1e293b'; // 눈
+      let eyeX = player.facing === 1 ? player.x + 16 : player.x + 6;
+      targetCtx.fillRect(eyeX, player.y + 5, 4, 4);
+
+      // 무기 렌더링
+      let handX = player.facing === 1 ? player.x + player.w : player.x - 14;
+      if (player.weapon === 'fist') {
+        targetCtx.fillStyle = '#fed7aa';
+        let punchOffset = player.attackAnim > 0 ? player.facing * 14 : 0;
+        targetCtx.fillRect(handX + punchOffset, player.y + 20, 8, 8);
+      } else if (player.weapon === 'sword') {
+        targetCtx.fillStyle = '#e2e8f0';
+        if (player.attackAnim > 0) {
+          targetCtx.fillRect(player.facing === 1 ? player.x + player.w : player.x - 36, player.y + 16, 36, 8);
+        } else {
+          targetCtx.fillRect(handX + 4, player.y - 6, 6, 30);
+        }
+      } else if (player.weapon === 'blaster') {
+        targetCtx.fillStyle = '#0284c7';
+        targetCtx.fillRect(player.facing === 1 ? player.x + player.w - 2 : player.x - 16, player.y + 18, 18, 10);
+      }
+    } else {
+      // 벡터 캐릭터 (기하학 스틱/라인)
+      targetCtx.strokeStyle = '#38bdf8';
+      targetCtx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+      targetCtx.lineWidth = 2.5;
+      // 머리
+      targetCtx.beginPath();
+      targetCtx.arc(player.x + player.w/2, player.y + 8, 8, 0, Math.PI * 2);
+      targetCtx.fill(); targetCtx.stroke();
+      // 몸통
+      targetCtx.strokeRect(player.x + 4, player.y + 18, player.w - 8, player.h - 18);
+
+      // 벡터 무기
+      if (player.weapon === 'fist') {
+        let punchOffset = player.attackAnim > 0 ? player.facing * 18 : 0;
+        targetCtx.beginPath();
+        targetCtx.arc(player.x + player.w/2 + player.facing * 14 + punchOffset, player.y + 24, 5, 0, Math.PI * 2);
+        targetCtx.stroke();
+      } else if (player.weapon === 'sword') {
+        targetCtx.strokeStyle = '#93c5fd';
+        targetCtx.beginPath();
+        if (player.attackAnim > 0) {
+          targetCtx.arc(player.x + player.w/2, player.y + 22, 36, player.facing === 1 ? -0.6 : Math.PI - 0.6, player.facing === 1 ? 0.6 : Math.PI + 0.6);
+        } else {
+          targetCtx.moveTo(player.x + player.w/2 + player.facing * 10, player.y + 24);
+          targetCtx.lineTo(player.x + player.w/2 + player.facing * 24, player.y);
+        }
+        targetCtx.stroke();
+      } else if (player.weapon === 'blaster') {
+        targetCtx.strokeStyle = '#22d3ee';
+        targetCtx.strokeRect(player.facing === 1 ? player.x + player.w : player.x - 18, player.y + 18, 18, 8);
+      }
+    }
+  }
+
+  // 투사체
+  projectiles.forEach(p => {
+    if (renderMode === 'raster') {
+      targetCtx.fillStyle = '#38bdf8';
+      targetCtx.fillRect(p.x - 6, p.y - 3, 12, 6);
+    } else {
+      targetCtx.strokeStyle = '#38bdf8';
+      targetCtx.lineWidth = 3;
+      targetCtx.beginPath();
+      targetCtx.moveTo(p.x - 8, p.y);
+      targetCtx.lineTo(p.x + 8, p.y);
+      targetCtx.stroke();
+    }
+  });
+
+  // 파티클
+  particles.forEach(pt => {
+    targetCtx.fillStyle = pt.color;
+    targetCtx.fillRect(pt.x, pt.y, pt.size, pt.size);
+  });
+
+  targetCtx.restore();
+}
+
+// ==========================================
+// 벡터 UI 렌더링 (4가지 UI 패러다임 분기)
+// ==========================================
+function drawVectorUI() {
+  ctx.save();
+
+  // 1. 비디제틱 UI (Non-Diegetic: 전통적인 화면 고정 벡터 HUD)
+  if (uiMode === 'nondiegetic') {
+    // 좌측 상단: 체력, 경험치, 탄약 벡터 패널
+    drawVectorPanel(16, 16, 250, 108, '#38bdf8');
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`LV.${player.level || gameState.level}  체력 (HP): ${player.hp}/${player.maxHp}`, 28, 38);
+    drawVectorBar(28, 44, 224, 12, player.hp / player.maxHp, '#ef4444');
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px sans-serif';
+    ctx.fillText(`경험치 (EXP): ${gameState.exp}/${gameState.maxExp}`, 28, 72);
+    drawVectorBar(28, 77, 224, 8, gameState.exp / gameState.maxExp, '#38bdf8');
+
+    let weaponName = player.weapon === 'fist' ? '맨손 (무한)' : (player.weapon === 'sword' ? '강철 검 (무한)' : `플라즈마 총 (${player.ammo}/${player.maxAmmo})`);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`장착 무기 / 탄약: ${weaponName}`, 28, 105);
+
+    // 상단 중앙: 점수, 골드, 퀘스트 목표
+    drawVectorPanel(285, 16, 390, 74, '#a855f7');
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`점수: ${gameState.score}   |   골드: ${gameState.gold} G`, 300, 38);
+    ctx.fillStyle = '#e9d5ff';
+    ctx.font = '12px sans-serif';
+    ctx.fillText(`퀘스트: ${gameState.questTitle} (${gameState.questProgress}/${gameState.questTarget})`, 300, 62);
+
+    // 우측 상단: 벡터 미니맵 & FPS
+    drawVectorPanel(694, 16, 250, 86, '#22c55e');
+    ctx.fillStyle = '#86efac';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(`미니맵 (RADAR)`, 706, 34);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(`FPS: ${fps}`, 885, 34);
+    drawMinimap(706, 42, 226, 48);
+  }
+
+  // 2. 공간형 UI (Spatial: 게임 월드 좌표계 위에 떠 있는 벡터 UI)
+  else if (uiMode === 'spatial') {
+    ctx.save();
+    ctx.translate(-cameraX, 0);
+
+    // 플레이어 머리 위 체력/탄약/경험치 벡터 호(Arc) 및 바
+    let px = player.x + player.w / 2;
+    let py = player.y - 18;
+    drawVectorBar(px - 28, py - 12, 56, 6, player.hp / player.maxHp, '#ef4444');
+    drawVectorBar(px - 28, py - 4, 56, 4, gameState.exp / gameState.maxExp, '#38bdf8');
+
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    let ammoTxt = player.weapon === 'blaster' ? `탄약 ${player.ammo}/${player.maxAmmo}` : (player.weapon === 'sword' ? '검 장착' : '맨손');
+    ctx.fillText(`LV.${gameState.level} | ${ammoTxt}`, px, py - 18);
+
+    // 적 머리 위 공간형 체력바
+    enemies.forEach(en => {
+      drawVectorBar(en.x, en.y - 10, en.w, 5, en.hp / en.maxHp, '#f43f5e');
+    });
+
+    // 무기 및 보물상자 위 공간형 안내 마커
+    weaponPickups.forEach(wp => {
+      if (!wp.collected) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`[${wp.name}]`, wp.x, wp.y - 20);
+      }
+    });
+
+    // 월드 공간 내 퀘스트 웨이포인트 화살표
+    let targetX = gameState.questProgress < gameState.questTarget && enemies.length > 0 ? enemies[0].x : chest.x;
+    let dir = targetX > px ? 1 : -1;
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px + dir * 45, player.y + 10);
+    ctx.lineTo(px + dir * 60, player.y + 18);
+    ctx.lineTo(px + dir * 45, player.y + 26);
+    ctx.stroke();
+    ctx.fillStyle = '#e9d5ff';
+    ctx.fillText(`목표 (${gameState.questProgress}/${gameState.questTarget})`, px + dir * 52, player.y + 4);
+
+    ctx.restore();
+
+    // 공간형 보조 상태 표시 (점수/골드/미니맵/FPS는 플레이어 주변 투영 링)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(16, 488, 928, 36, 8);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`[공간형 투영] 점수: ${gameState.score} | 골드: ${gameState.gold}G | 퀘스트: ${gameState.questTitle} | FPS: ${fps}`, 30, 511);
+    drawMinimap(760, 494, 170, 24);
+  }
+
+  // 3. 디제틱 UI (Diegetic: 캐릭터 장비 백팩/무기/환경 전광판에 내장된 UI)
+  else if (uiMode === 'diegetic') {
+    ctx.save();
+    ctx.translate(-cameraX, 0);
+
+    // 캐릭터 등 뒤 에너지 백팩 (체력 & 경험치 게이지가 장비에 직접 표시)
+    let bx = player.facing === 1 ? player.x - 10 : player.x + player.w + 2;
+    let by = player.y + 12;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(bx, by, 8, 28);
+    // 체력 코어 (녹색 -> 빨강)
+    let hpH = 26 * (player.hp / player.maxHp);
+    ctx.fillStyle = player.hp > 40 ? '#22c55e' : '#ef4444';
+    ctx.fillRect(bx + 1, by + 27 - hpH, 6, hpH);
+
+    // 무기 총신 위 디지털 잔탄 카운터
+    if (player.weapon === 'blaster') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(player.x + 2, player.y - 14, 24, 11);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText(`${player.ammo}`, player.x + 6, player.y - 5);
+    }
+
+    // 게임 월드 배경에 설치된 홀로그램 전광판 (점수, 골드, 퀘스트, 미니맵, FPS 표시)
+    let boardX = Math.max(40, Math.min(WORLD_WIDTH - 360, cameraX + 60));
+    let boardY = 70;
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.12)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(boardX, boardY, 320, 125);
+    ctx.fillRect(boardX, boardY, 320, 125);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(`// STAGE MONITOR [SYS-OK]  FPS:${fps}`, boardX + 10, boardY + 20);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(`SCORE: ${gameState.score}   GOLD: ${gameState.gold}G   LV.${gameState.level}`, boardX + 10, boardY + 40);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`QUEST: ${gameState.questProgress}/${gameState.questTarget} 적 처치`, boardX + 10, boardY + 58);
+    drawMinimap(boardX + 10, boardY + 68, 300, 46);
+
+    ctx.restore();
+  }
+
+  // 4. 메타 UI (Meta: 화면 가장자리 혈흔/이펙트, 시각적 연출로 상태 전달)
+  else if (uiMode === 'meta') {
+    // 체력 저하 시 화면 테두리 붉은 비네팅 (메타 표현)
+    let dangerRatio = 1 - (player.hp / player.maxHp);
+    if (dangerRatio > 0 || gameState.damageFlash > 0) {
+      let alpha = Math.min(0.65, dangerRatio * 0.55 + (gameState.damageFlash > 0 ? 0.3 : 0));
+      let grad = ctx.createRadialGradient(480, 270, 220, 480, 270, 520);
+      grad.addColorStop(0, 'rgba(220, 38, 38, 0)');
+      grad.addColorStop(1, `rgba(220, 38, 38, ${alpha})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 960, 540);
+    }
+    if (gameState.healFlash > 0) {
+      ctx.fillStyle = `rgba(56, 189, 248, ${gameState.healFlash * 0.015})`;
+      ctx.fillRect(0, 0, 960, 540);
+    }
+
+    // 화면 하단 투명 필름 형태의 미니멀 메타 상태바 (수치 요약)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(0, 504, 960, 36);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(`[메타 연출 모드] 상태: ${player.hp > 50 ? '양호' : '위험(붉은 테두리)'} (${player.hp}HP) | 탄약: ${player.weapon === 'blaster' ? player.ammo : '∞'} | 골드: ${gameState.gold}G | 점수: ${gameState.score} | 퀘스트: ${gameState.questProgress}/${gameState.questTarget} | FPS: ${fps}`, 20, 526);
+    drawMinimap(820, 509, 125, 26);
+  }
+
+  // 플로팅 텍스트
+  ctx.save();
+  ctx.translate(-cameraX, 0);
+  floatingTexts.forEach(ft => {
+    ctx.fillStyle = ft.color;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+  });
+  ctx.restore();
+
+  // 게임 오버 / 승리 오버레이
+  if (gameState.gameOver || gameState.victory) {
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.82)';
+    ctx.fillRect(0, 0, 960, 540);
+    ctx.fillStyle = gameState.victory ? '#facc15' : '#ef4444';
+    ctx.font = 'bold 38px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(gameState.victory ? '퀘스트 완료! 스테이지 클리어!' : '체력 소진! 게임 오버', 480, 230);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '18px sans-serif';
+    ctx.fillText(`최종 점수: ${gameState.score}  |  획득 골드: ${gameState.gold}G  |  달성 레벨: LV.${gameState.level}`, 480, 275);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '15px sans-serif';
+    ctx.fillText('다시 플레이하려면 키보드 [R] 키를 누르세요', 480, 320);
+  }
+
+  ctx.restore();
+}
+
+// 벡터 UI 헬퍼 함수들
+function drawVectorPanel(x, y, w, h, strokeColor) {
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawVectorBar(x, y, w, h, ratio, color) {
+  ratio = Math.max(0, Math.min(1, ratio));
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w * ratio, h);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+}
+
+function drawMinimap(x, y, w, h) {
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.85)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+
+  const scaleX = w / WORLD_WIDTH;
+  const scaleY = h / WORLD_HEIGHT;
+
+  // 플랫폼
+  ctx.fillStyle = '#64748b';
+  platforms.forEach(p => {
+    ctx.fillRect(x + p.x * scaleX, y + p.y * scaleY, Math.max(2, p.w * scaleX), Math.max(2, p.h * scaleY));
+  });
+
+  // 보물상자
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x + chest.x * scaleX - 2, y + chest.y * scaleY - 2, 4, 4);
+
+  // 적
+  ctx.fillStyle = '#ef4444';
+  enemies.forEach(en => {
+    ctx.fillRect(x + en.x * scaleX - 1.5, y + en.y * scaleY - 1.5, 3, 3);
+  });
+
+  // 플레이어
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(x + player.x * scaleX - 2, y + player.y * scaleY - 2, 4, 4);
+}
+
+// 메인 루프
+function loop(now) {
+  frameCount++;
+  if (now - fpsTimer >= 500) {
+    fps = Math.round((frameCount * 1000) / (now - fpsTimer));
+    frameCount = 0;
+    fpsTimer = now;
+  }
+
+  update();
+
+  if (renderMode === 'raster') {
+    // 저해상도 캔버스에 그린 뒤 최근접 이웃 보간으로 확대하여 픽셀 아트 질감 구현
+    lowCtx.imageSmoothingEnabled = false;
+    drawWorld(lowCtx, 1 / 3);
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(lowResCanvas, 0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.imageSmoothingEnabled = true;
+    drawWorld(ctx, 1);
+  }
+
+  // UI는 항상 선명한 벡터 방식으로 렌더링
+  drawVectorUI();
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

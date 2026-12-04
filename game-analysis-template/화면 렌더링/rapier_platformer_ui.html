@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>레이피어 플랫포머 - 래스터/벡터 & 게임 UI 시뮬레이터</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0f111a;
+    color: #e2e8f0;
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  header {
+    width: 100%;
+    max-width: 1040px;
+    background: #1a1d2e;
+    border: 1px solid #2d334d;
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+  }
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #121420;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid #262b40;
+  }
+  .group-label {
+    font-size: 12px;
+    font-weight: bold;
+    color: #94a3b8;
+    margin-right: 4px;
+  }
+  button {
+    background: #252a40;
+    color: #cbd5e1;
+    border: 1px solid #384060;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  button:hover { background: #333a57; color: #fff; }
+  button.active {
+    background: #6366f1;
+    border-color: #818cf8;
+    color: #fff;
+    box-shadow: 0 0 10px rgba(99, 102, 241, 0.5);
+  }
+  button.action-btn { background: #1e293b; border-color: #475569; }
+  button.action-btn:hover { background: #334155; }
+  button.download-btn {
+    background: #10b981;
+    border-color: #34d399;
+    color: #06281e;
+    font-weight: 800;
+  }
+  button.download-btn:hover { background: #34d399; }
+
+  #game-wrapper {
+    position: relative;
+    width: 1040px;
+    height: 580px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 2px solid #2d334d;
+    box-shadow: 0 10px 35px rgba(0,0,0,0.6);
+    background: #161925;
+  }
+  canvas, svg#vector-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  canvas#raster-layer {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .hidden { display: none !important; }
+
+  /* UI Overlays */
+  #ui-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  /* 1. Non-Diegetic HUD */
+  .nd-panel {
+    position: absolute;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 8px;
+    padding: 10px 14px;
+    backdrop-filter: blur(4px);
+    color: #f8fafc;
+    font-size: 13px;
+  }
+  .nd-top-left { top: 14px; left: 14px; width: 250px; }
+  .nd-top-center { top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; }
+  .nd-top-right { top: 14px; right: 14px; width: 170px; text-align: right; }
+  .nd-bottom-left { bottom: 14px; left: 14px; width: 230px; }
+  .nd-bottom-right { bottom: 14px; right: 14px; width: 230px; text-align: right; }
+
+  .bar-bg {
+    width: 100%;
+    height: 10px;
+    background: #1e293b;
+    border-radius: 5px;
+    overflow: hidden;
+    margin-top: 4px;
+    margin-bottom: 8px;
+    border: 1px solid #334155;
+  }
+  .bar-fill-hp { height: 100%; background: linear-gradient(90deg, #ef4444, #f87171); transition: width 0.2s; }
+  .bar-fill-exp { height: 100%; background: linear-gradient(90deg, #3b82f6, #60a5fa); transition: width 0.2s; }
+
+  /* 2. Diegetic UI (Physical in-world props) */
+  .diegetic-journal {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    width: 270px;
+    background: #d8c39e;
+    color: #3e2723;
+    border: 3px solid #5d4037;
+    border-radius: 6px 14px 14px 6px;
+    padding: 12px 14px;
+    box-shadow: 4px 6px 15px rgba(0,0,0,0.6), inset 0 0 20px rgba(139, 90, 43, 0.3);
+    font-family: 'Georgia', serif;
+    transform: rotate(-1.5deg);
+  }
+  .diegetic-journal h4 {
+    border-bottom: 1px dashed #6d4c41;
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+    font-size: 14px;
+    color: #4e342e;
+  }
+  .diegetic-compass-map {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 165px;
+    height: 165px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #e6d5b8 60%, #b89f7d 100%);
+    border: 6px solid #78552b;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.6), inset 0 0 12px rgba(0,0,0,0.4);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #3e2723;
+    overflow: hidden;
+  }
+  .diegetic-pouch {
+    position: absolute;
+    bottom: 14px;
+    right: 14px;
+    background: #4a3525;
+    border: 2px solid #8d6e63;
+    border-radius: 16px;
+    padding: 10px 16px;
+    color: #ffecb3;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+    font-size: 13px;
+  }
+  .diegetic-vial {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    background: rgba(45, 30, 20, 0.85);
+    border: 2px solid #a1887f;
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: #f5f5f5;
+    font-size: 13px;
+  }
+
+  /* 3. Spatial UI (World-space floating indicators) */
+  .spatial-follow {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid #818cf8;
+    border-radius: 6px;
+    padding: 5px 8px;
+    width: 140px;
+    font-size: 11px;
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(99, 102, 241, 0.4);
+    pointer-events: none;
+  }
+  .spatial-signpost {
+    position: absolute;
+    background: rgba(30, 27, 75, 0.82);
+    border: 1px solid #a78bfa;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #ede9fe;
+    box-shadow: 0 0 15px rgba(139, 92, 246, 0.35);
+  }
+
+  /* 4. Meta UI (Screen effects, visor, blood/damage vignette) */
+  .meta-visor {
+    position: absolute;
+    inset: 0;
+    border: 18px solid rgba(30, 41, 59, 0.65);
+    box-shadow: inset 0 0 60px rgba(56, 189, 248, 0.2);
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.02) 0px,
+      rgba(255, 255, 255, 0.02) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  }
+  .meta-damage-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transition: box-shadow 0.25s ease;
+  }
+  .meta-visor-hud {
+    position: absolute;
+    top: 24px;
+    left: 28px;
+    right: 28px;
+    display: flex;
+    justify-content: space-between;
+    font-family: 'Courier New', monospace;
+    color: #38bdf8;
+    text-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
+    font-size: 13px;
+  }
+  .meta-visor-bottom {
+    position: absolute;
+    bottom: 24px;
+    left: 28px;
+    right: 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    font-family: 'Courier New', monospace;
+    color: #38bdf8;
+    text-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
+    font-size: 13px;
+  }
+
+  .legend {
+    width: 100%;
+    max-width: 1040px;
+    margin-top: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    color: #94a3b8;
+    background: #1a1d2e;
+    padding: 10px 16px;
+    border-radius: 8px;
+    border: 1px solid #2d334d;
+  }
+  kbd {
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 12px;
+    color: #f8fafc;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="control-group">
+    <span class="group-label">렌더링:</span>
+    <button id="btn-raster" class="active" onclick="setRenderMode('raster')">래스터 (Raster)</button>
+    <button id="btn-vector" onclick="setRenderMode('vector')">벡터 (Vector)</button>
+  </div>
+
+  <div class="control-group">
+    <span class="group-label">UI 방식:</span>
+    <button id="btn-ui-nondiegetic" class="active" onclick="setUIMode('nondiegetic')">비디제틱 (HUD)</button>
+    <button id="btn-ui-diegetic" onclick="setUIMode('diegetic')">디제틱 (소품)</button>
+    <button id="btn-ui-spatial" onclick="setUIMode('spatial')">공간형 (Spatial)</button>
+    <button id="btn-ui-meta" onclick="setUIMode('meta')">메타 (Meta)</button>
+  </div>
+
+  <div class="control-group">
+    <span class="group-label">테스트:</span>
+    <button class="action-btn" onclick="takeDamage()">피격 (-20 HP)</button>
+    <button class="action-btn" onclick="healPlayer()">회복 (+20 HP)</button>
+    <button class="action-btn" onclick="rapierStrike()">레이피어 찌르기 (J)</button>
+  </div>
+
+  <button class="download-btn" onclick="downloadHTML()">HTML 다운로드</button>
+</header>
+
+<div id="game-wrapper">
+  <!-- Raster Canvas -->
+  <canvas id="raster-layer" width="520" height="290"></canvas>
+
+  <!-- Vector SVG -->
+  <svg id="vector-layer" class="hidden" viewBox="0 0 1040 580" xmlns="http://www.w3.org/2000/svg"></svg>
+
+  <!-- Dynamic UI Overlay -->
+  <div id="ui-layer"></div>
+</div>
+
+<div class="legend">
+  <div>
+    <strong>조작법:</strong>
+    <kbd>A</kbd><kbd>D</kbd> 또는 <kbd>←</kbd><kbd>→</kbd> 이동 &nbsp;|&nbsp;
+    <kbd>W</kbd> / <kbd>Space</kbd> 점프 &nbsp;|&nbsp;
+    <kbd>J</kbd> / <kbd>클릭</kbd> 레이피어 찌르기(검기) &nbsp;|&nbsp;
+    <kbd>R</kbd> 에테르 탄창 재장전
+  </div>
+  <div id="mode-desc" style="color:#a5b4fc; font-weight:600;">현재: 래스터 렌더링 + 비디제틱 UI</div>
+</div>
+
+<script>
+// --- Game State ---
+const state = {
+  renderMode: 'raster', // 'raster' | 'vector'
+  uiMode: 'nondiegetic', // 'nondiegetic' | 'diegetic' | 'spatial' | 'meta'
+  hp: 80,
+  maxHp: 100,
+  ammo: 6, // 레이피어 에테르 검기 잔탄
+  maxAmmo: 6,
+  score: 1250,
+  gold: 150,
+  exp: 65,
+  maxExp: 100,
+  level: 3,
+  fps: 60,
+  questTitle: '보라색 에테르 수정 3개 회수',
+  questProgress: 1,
+  questGoal: 3,
+  player: {
+    x: 160,
+    y: 400,
+    vx: 0,
+    vy: 0,
+    w: 44,
+    h: 56,
+    facing: 1, // 1 right, -1 left
+    onGround: false,
+    attackTimer: 0,
+    hurtTimer: 0
+  },
+  platforms: [
+    { x: 0, y: 500, w: 1040, h: 80 },
+    { x: 240, y: 390, w: 180, h: 22 },
+    { x: 500, y: 310, w: 200, h: 22 },
+    { x: 760, y: 390, w: 200, h: 22 },
+    { x: 60, y: 290, w: 150, h: 22 }
+  ],
+  crystals: [
+    { id: 1, x: 320, y: 350, collected: false },
+    { id: 2, x: 590, y: 270, collected: false },
+    { id: 3, x: 850, y: 350, collected: false }
+  ],
+  enemies: [
+    { x: 620, y: 456, w: 38, h: 44, dir: -1, hp: 40, maxHp: 40, minX: 480, maxX: 880 }
+  ],
+  slashes: []
+};
+
+// Pixel Sprite Matrix (14x16) representing the user's character with Rapier & Purple Cape/Bag
+// Palette:
+// . = transparent, H = dark brown hat, h = brown hat brim, S = skin, E = eye,
+// C = coat orange-brown, c = dark coat, P = purple cape/scabbard, p = light purple,
+// B = boots/pants, G = rapier guard (gold/bronze), W = rapier blade (silver/steel)
+const SPRITE_ROWS = [
+  "....HHHH......",
+  "...HHHHHH.....",
+  "..hhhhhhhh....",
+  "...SSSSSS.....",
+  "...SSSSES.....",
+  "...SSSSSS.....",
+  "..PPCCCCc.....",
+  ".PPpCCCCc.G...",
+  ".PPpCCCcGGGGWW",
+  ".PPpCCCCc.G...",
+  "..PPCCCCc.....",
+  "..PPcCCc......",
+  "...BBBBBB.....",
+  "...BB..BB.....",
+  "..BBB..BBB...."
+];
+
+const PALETTE = {
+  'H': '#5c2616',
+  'h': '#7c361e',
+  'S': '#f7cfa8',
+  'E': '#18181b',
+  'C': '#c85a1c',
+  'c': '#963c12',
+  'P': '#6b21a8',
+  'p': '#9333ea',
+  'B': '#7c2d12',
+  'G': '#eab308',
+  'W': '#e2e8f0'
+};
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyJ') rapierStrike();
+  if (e.code === 'KeyR') reloadAmmo();
+  if ((e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') && state.player.onGround) {
+    state.player.vy = -12.5;
+    state.player.onGround = false;
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+const gameWrapper = document.getElementById('game-wrapper');
+gameWrapper.addEventListener('mousedown', () => rapierStrike());
+
+function setRenderMode(mode) {
+  state.renderMode = mode;
+  document.getElementById('btn-raster').classList.toggle('active', mode === 'raster');
+  document.getElementById('btn-vector').classList.toggle('active', mode === 'vector');
+  document.getElementById('raster-layer').classList.toggle('hidden', mode !== 'raster');
+  document.getElementById('vector-layer').classList.toggle('hidden', mode !== 'vector');
+  updateModeDesc();
+}
+
+function setUIMode(mode) {
+  state.uiMode = mode;
+  ['nondiegetic', 'diegetic', 'spatial', 'meta'].forEach(m => {
+    document.getElementById('btn-ui-' + m).classList.toggle('active', m === mode);
+  });
+  updateModeDesc();
+}
+
+function updateModeDesc() {
+  const rName = state.renderMode === 'raster' ? '래스터(픽셀) 렌더링' : '벡터(SVG) 렌더링';
+  const uMap = {
+    nondiegetic: '비디제틱 UI (고정 HUD)',
+    diegetic: '디제틱 UI (수첩·나침반·주머니)',
+    spatial: '공간형 UI (캐릭터 추적·월드 홀로그램)',
+    meta: '메타 UI (바이저·피격 화면 효과)'
+  };
+  document.getElementById('mode-desc').textContent = `현재: ${rName} + ${uMap[state.uiMode]}`;
+}
+
+function takeDamage() {
+  state.hp = Math.max(0, state.hp - 20);
+  state.player.hurtTimer = 18;
+  if (state.hp === 0) state.hp = 100; // 자동 부활
+}
+
+function healPlayer() {
+  state.hp = Math.min(state.maxHp, state.hp + 20);
+}
+
+function reloadAmmo() {
+  state.ammo = state.maxAmmo;
+}
+
+function rapierStrike() {
+  if (state.player.attackTimer > 0) return;
+  state.player.attackTimer = 14;
+  if (state.ammo > 0) {
+    state.ammo--;
+    state.slashes.push({
+      x: state.player.x + (state.player.facing === 1 ? state.player.w : -24),
+      y: state.player.y + 18,
+      vx: state.player.facing * 11,
+      life: 32,
+      dir: state.player.facing
+    });
+  }
+}
+
+function downloadHTML() {
+  const htmlSource = document.documentElement.outerHTML;
+  const blob = new Blob(['<!DOCTYPE html>\n' + htmlSource], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'rapier_platformer_ui.html';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// --- Physics & Gameplay Loop ---
+function updatePhysics() {
+  const p = state.player;
+  const speed = 4.6;
+  if (keys['KeyA'] || keys['ArrowLeft']) {
+    p.vx = -speed;
+    p.facing = -1;
+  } else if (keys['KeyD'] || keys['ArrowRight']) {
+    p.vx = speed;
+    p.facing = 1;
+  } else {
+    p.vx *= 0.78;
+    if (Math.abs(p.vx) < 0.2) p.vx = 0;
+  }
+
+  p.vy += 0.62; // Gravity
+  p.x += p.vx;
+  p.y += p.vy;
+
+  if (p.x < 10) p.x = 10;
+  if (p.x + p.w > 1030) p.x = 1030 - p.w;
+
+  p.onGround = false;
+  for (const plat of state.platforms) {
+    if (
+      p.vy >= 0 &&
+      p.x + p.w * 0.75 > plat.x &&
+      p.x + p.w * 0.25 < plat.x + plat.w &&
+      p.y + p.h >= plat.y &&
+      p.y + p.h - p.vy <= plat.y + 12
+    ) {
+      p.y = plat.y - p.h;
+      p.vy = 0;
+      p.onGround = true;
+    }
+  }
+
+  if (p.attackTimer > 0) p.attackTimer--;
+  if (p.hurtTimer > 0) p.hurtTimer--;
+
+  // Collect Crystals
+  for (const c of state.crystals) {
+    if (!c.collected) {
+      const dx = (p.x + p.w / 2) - c.x;
+      const dy = (p.y + p.h / 2) - c.y;
+      if (Math.hypot(dx, dy) < 42) {
+        c.collected = true;
+        state.questProgress = Math.min(state.questGoal, state.questProgress + 1);
+        state.score += 500;
+        state.gold += 50;
+        state.exp += 35;
+        if (state.exp >= state.maxExp) {
+          state.exp -= state.maxExp;
+          state.level++;
+        }
+      }
+    }
+  }
+
+  // Update Rapier Ether Slashes
+  for (let i = state.slashes.length - 1; i >= 0; i--) {
+    const s = state.slashes[i];
+    s.x += s.vx;
+    s.life--;
+    for (const en of state.enemies) {
+      if (s.x + 28 > en.x && s.x < en.x + en.w && s.y + 16 > en.y && s.y < en.y + en.h) {
+        en.hp -= 15;
+        s.life = 0;
+        state.score += 150;
+        if (en.hp <= 0) {
+          en.hp = en.maxHp;
+          en.x = 820;
+          state.gold += 30;
+          state.exp += 25;
+        }
+      }
+    }
+    if (s.life <= 0) state.slashes.splice(i, 1);
+  }
+
+  // Update Enemies
+  for (const en of state.enemies) {
+    en.x += en.dir * 1.4;
+    if (en.x < en.minX) { en.x = en.minX; en.dir = 1; }
+    if (en.x > en.maxX) { en.x = en.maxX; en.dir = -1; }
+  }
+}
+
+// --- Raster Renderer (Low-res crisp pixel canvas 520x290 scaled 2x) ---
+const canvas = document.getElementById('raster-layer');
+const ctx = canvas.getContext('2d');
+
+function renderRaster() {
+  ctx.clearRect(0, 0, 520, 290);
+
+  // Pixel Sky & Mountains
+  ctx.fillStyle = '#181b2c';
+  ctx.fillRect(0, 0, 520, 290);
+
+  // Distant Pixel Grid / Stars
+  ctx.fillStyle = '#334155';
+  for (let x = 20; x < 520; x += 48) {
+    for (let y = 20; y < 220; y += 44) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  // Background Pixel Pillars
+  ctx.fillStyle = '#22273e';
+  ctx.fillRect(60, 70, 36, 180);
+  ctx.fillRect(280, 50, 44, 200);
+  ctx.fillRect(430, 80, 32, 170);
+
+  // Platforms (1 unit = 0.5 canvas px)
+  for (const plat of state.platforms) {
+    const px = Math.floor(plat.x / 2);
+    const py = Math.floor(plat.y / 2);
+    const pw = Math.floor(plat.w / 2);
+    const ph = Math.floor(plat.h / 2);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(px, py, pw, ph);
+    ctx.fillStyle = '#6366f1';
+    ctx.fillRect(px, py, pw, 3);
+  }
+
+  // Crystals
+  for (const c of state.crystals) {
+    if (c.collected) continue;
+    const cx = Math.floor(c.x / 2);
+    const cy = Math.floor(c.y / 2);
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(cx - 4, cy - 6, 8, 12);
+    ctx.fillStyle = '#e9d5ff';
+    ctx.fillRect(cx - 2, cy - 4, 3, 6);
+  }
+
+  // Enemies
+  for (const en of state.enemies) {
+    const ex = Math.floor(en.x / 2);
+    const ey = Math.floor(en.y / 2);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(ex, ey, Math.floor(en.w / 2), Math.floor(en.h / 2));
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(ex + (en.dir === 1 ? 11 : 3), ey + 5, 4, 3);
+  }
+
+  // Player Sprite (Pixel Art with Rapier)
+  const p = state.player;
+  const baseX = Math.floor(p.x / 2);
+  const baseY = Math.floor(p.y / 2);
+  const lungeOffset = p.attackTimer > 6 ? 6 : 0;
+
+  for (let r = 0; r < SPRITE_ROWS.length; r++) {
+    const row = SPRITE_ROWS[r];
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c];
+      if (ch === '.') continue;
+      ctx.fillStyle = PALETTE[ch];
+      const isBlade = (ch === 'W' || ch === 'G');
+      const extraX = isBlade ? lungeOffset : 0;
+      const drawX = p.facing === 1
+        ? baseX + c * 2 + extraX
+        : baseX + (14 - c) * 2 - extraX;
+      ctx.fillRect(drawX, baseY + r * 2, 2, 2);
+    }
+  }
+
+  // Extended Rapier Thrust Line when attacking
+  if (p.attackTimer > 4) {
+    ctx.fillStyle = '#f8fafc';
+    const tipX = p.facing === 1 ? baseX + 34 : baseX - 18;
+    ctx.fillRect(tipX, baseY + 16, 18, 2);
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(tipX + (p.facing === 1 ? 6 : -4), baseY + 15, 12, 4);
+  }
+
+  // Rapier Ether Slashes
+  for (const s of state.slashes) {
+    const sx = Math.floor(s.x / 2);
+    const sy = Math.floor(s.y / 2);
+    ctx.fillStyle = '#c084fc';
+    ctx.fillRect(sx, sy, 16, 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx + 2, sy + 1, 12, 1);
+  }
+}
+
+// --- Vector Renderer (Crisp Scalable SVG) ---
+const svgLayer = document.getElementById('vector-layer');
+
+function renderVector() {
+  const p = state.player;
+  const lunge = p.attackTimer > 6 ? 14 : 0;
+  let svg = `
+    <defs>
+      <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0f172a"/>
+        <stop offset="100%" stop-color="#1e1b4b"/>
+      </linearGradient>
+      <linearGradient id="bladeGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#cbd5e1"/>
+        <stop offset="100%" stop-color="#ffffff"/>
+      </linearGradient>
+    </defs>
+    <rect width="1040" height="580" fill="url(#skyGrad)"/>
+    <circle cx="880" cy="95" r="42" fill="#fde047" opacity="0.15"/>
+    <circle cx="880" cy="95" r="28" fill="#fef08a" opacity="0.35"/>
+  `;
+
+  // Platforms
+  for (const plat of state.platforms) {
+    svg += `
+      <rect x="${plat.x}" y="${plat.y}" width="${plat.w}" height="${plat.h}" rx="6" fill="#334155" stroke="#475569" stroke-width="2"/>
+      <rect x="${plat.x}" y="${plat.y}" width="${plat.w}" height="6" rx="3" fill="#818cf8"/>
+    `;
+  }
+
+  // Crystals
+  for (const c of state.crystals) {
+    if (c.collected) continue;
+    svg += `
+      <polygon points="${c.x},${c.y-16} ${c.x+11},${c.y} ${c.x},${c.y+16} ${c.x-11},${c.y}" fill="#a855f7" stroke="#f3e8ff" stroke-width="2"/>
+    `;
+  }
+
+  // Enemies
+  for (const en of state.enemies) {
+    const eyeX = en.dir === 1 ? en.x + 24 : en.x + 8;
+    svg += `
+      <rect x="${en.x}" y="${en.y}" width="${en.w}" height="${en.h}" rx="10" fill="#dc2626" stroke="#fca5a5" stroke-width="2"/>
+      <circle cx="${eyeX}" cy="${en.y + 14}" r="4" fill="#fef08a"/>
+    `;
+  }
+
+  // Vector Character with Rapier
+  const cx = p.x + p.w / 2;
+  const cy = p.y;
+  svg += `<g transform="translate(${cx}, ${cy}) scale(${p.facing}, 1)">`;
+  // Purple Cape / Scabbard
+  svg += `<path d="M-14,22 Q-24,36 -18,48 L-4,44 Z" fill="#7e22ce" stroke="#a855f7" stroke-width="1.5"/>`;
+  // Legs
+  svg += `<rect x="-10" y="42" width="7" height="14" rx="3" fill="#7c2d12"/>`;
+  svg += `<rect x="3" y="42" width="7" height="14" rx="3" fill="#7c2d12"/>`;
+  // Coat Body
+  svg += `<rect x="-13" y="22" width="26" height="22" rx="6" fill="#c85a1c" stroke="#963c12" stroke-width="2"/>`;
+  // Head
+  svg += `<rect x="-11" y="6" width="22" height="17" rx="6" fill="#f7cfa8"/>`;
+  // Eye
+  svg += `<circle cx="5" cy="14" r="2.3" fill="#18181b"/>`;
+  // Hat
+  svg += `<path d="M-16,8 L16,8 L12,0 L-12,0 Z" fill="#5c2616"/>`;
+  svg += `<rect x="-18" y="6" width="36" height="3.5" rx="2" fill="#7c361e"/>`;
+  // Rapier (Basket Hilt + Long Slender Blade)
+  svg += `
+    <g transform="translate(${lunge}, 0)">
+      <path d="M8,28 C16,24 16,38 8,34" fill="none" stroke="#eab308" stroke-width="3"/>
+      <line x1="6" y1="31" x2="12" y2="31" stroke="#ca8a04" stroke-width="3"/>
+      <polygon points="12,29.5 48,31 12,32.5" fill="url(#bladeGrad)" stroke="#94a3b8" stroke-width="0.6"/>
+    </g>
+  `;
+  if (p.attackTimer > 4) {
+    svg += `<polygon points="48,27 84,31 48,35" fill="#c084fc" opacity="0.8"/>`;
+  }
+  svg += `</g>`;
+
+  // Ether Slashes
+  for (const s of state.slashes) {
+    svg += `<ellipse cx="${s.x + 16}" cy="${s.y + 4}" rx="20" ry="4" fill="#c084fc" stroke="#ffffff" stroke-width="1.5"/>`;
+  }
+
+  svgLayer.innerHTML = svg;
+}
+
+// --- Dynamic UI Renderer (4 UI Paradigms) ---
+const uiLayer = document.getElementById('ui-layer');
+
+function renderUI() {
+  const hpPct = Math.round((state.hp / state.maxHp) * 100);
+  const expPct = Math.round((state.exp / state.maxExp) * 100);
+  const minimapPlayerX = Math.round((state.player.x / 1040) * 100);
+
+  if (state.uiMode === 'nondiegetic') {
+    uiLayer.innerHTML = `
+      <!-- Top Left: HP, EXP, Ammo -->
+      <div class="nd-panel nd-top-left">
+        <div style="display:flex; justify-content:space-between; font-weight:bold;">
+          <span>체력 (HP)</span><span>${state.hp} / ${state.maxHp}</span>
+        </div>
+        <div class="bar-bg"><div class="bar-fill-hp" style="width:${hpPct}%"></div></div>
+
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:#93c5fd;">
+          <span>Lv.${state.level} 경험치</span><span>${state.exp} / ${state.maxExp}</span>
+        </div>
+        <div class="bar-bg" style="height:7px;"><div class="bar-fill-exp" style="width:${expPct}%"></div></div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+          <span style="color:#d8b4fe; font-weight:bold;">에테르 검기 탄약</span>
+          <span>${'◆'.repeat(state.ammo)}${'◇'.repeat(state.maxAmmo - state.ammo)} (${state.ammo}/${state.maxAmmo})</span>
+        </div>
+      </div>
+
+      <!-- Top Center: Score, Gold, FPS -->
+      <div class="nd-panel nd-top-center">
+        <div><span style="color:#94a3b8;">점수:</span> <strong style="color:#fde047;">${state.score.toLocaleString()}</strong></div>
+        <div><span style="color:#94a3b8;">골드:</span> <strong style="color:#fbbf24;">${state.gold} G</strong></div>
+        <div><span style="color:#94a3b8;">FPS:</span> <strong style="color:#34d399;">${state.fps}</strong></div>
+      </div>
+
+      <!-- Top Right: Minimap -->
+      <div class="nd-panel nd-top-right">
+        <div style="font-size:11px; color:#94a3b8; margin-bottom:4px;">미니맵 (유적 1층)</div>
+        <div style="position:relative; width:100%; height:64px; background:#0f172a; border:1px solid #334155; border-radius:4px;">
+          <div style="position:absolute; bottom:6px; left:5%; width:90%; height:3px; background:#64748b;"></div>
+          <div style="position:absolute; bottom:10px; left:${minimapPlayerX}%; width:6px; height:6px; background:#38bdf8; border-radius:50%;"></div>
+          ${state.crystals.filter(c=>!c.collected).map(c =>
+            `<div style="position:absolute; bottom:22px; left:${Math.round(c.x/10.4)}%; width:5px; height:5px; background:#c084fc;"></div>`
+          ).join('')}
+        </div>
+      </div>
+
+      <!-- Bottom Left: Quest -->
+      <div class="nd-panel nd-bottom-left">
+        <div style="font-size:11px; color:#a5b4fc; font-weight:bold;">[진행 중인 퀘스트]</div>
+        <div style="margin-top:3px;">${state.questTitle}</div>
+        <div style="margin-top:4px; font-size:12px; color:#cbd5e1;">달성도: <strong>${state.questProgress} / ${state.questGoal}</strong></div>
+      </div>
+    `;
+  } else if (state.uiMode === 'diegetic') {
+    uiLayer.innerHTML = `
+      <!-- Diegetic 1: Ether Rapier Hilt Gauge -->
+      <div class="diegetic-vial">
+        <div style="font-weight:bold; color:#fca5a5;">♥ 생명력 영약 병: ${state.hp}%</div>
+        <div style="margin-top:4px; color:#e9d5ff;">⚔ 레이피어 자루 각인(탄약): ${state.ammo}/${state.maxAmmo}</div>
+        <div style="margin-top:4px; font-size:11px; color:#cbd5e1;">회중시계 초침 속도: ${state.fps} FPS</div>
+      </div>
+
+      <!-- Diegetic 2: Brass Compass Minimap -->
+      <div class="diegetic-compass-map">
+        <div style="font-size:10px; font-weight:bold; letter-spacing:1px;">N · 유적 지도</div>
+        <div style="position:relative; width:110px; height:55px; border-bottom:2px solid #5d4037; margin:6px 0;">
+          <div style="position:absolute; bottom:2px; left:${minimapPlayerX}%; width:8px; height:8px; background:#b91c1c; border-radius:50%;"></div>
+          ${state.crystals.filter(c=>!c.collected).map(c =>
+            `<div style="position:absolute; bottom:18px; left:${Math.round(c.x/10.4)}%; width:6px; height:6px; background:#6b21a8; transform:rotate(45deg);"></div>`
+          ).join('')}
+        </div>
+        <div style="font-size:10px;">S</div>
+      </div>
+
+      <!-- Diegetic 3: Leather Quest Journal -->
+      <div class="diegetic-journal">
+        <h4>모험가의 가죽 수첩</h4>
+        <div style="font-size:12px;">• 목표: ${state.questTitle} (${state.questProgress}/${state.questGoal})</div>
+        <div style="font-size:12px; margin-top:4px;">• 숙련도: Lv.${state.level} (EXP ${state.exp}/${state.maxExp})</div>
+        <div style="font-size:12px; margin-top:4px;">• 공적 기록(점수): ${state.score} pt</div>
+      </div>
+
+      <!-- Diegetic 4: Coin Pouch -->
+      <div class="diegetic-pouch">
+        <strong>가죽 금화 주머니:</strong> ${state.gold} Gold
+      </div>
+    `;
+  } else if (state.uiMode === 'spatial') {
+    const px = state.player.x + state.player.w / 2;
+    const py = state.player.y - 12;
+    uiLayer.innerHTML = `
+      <!-- Floating above character -->
+      <div class="spatial-follow" style="left:${px}px; top:${py}px;">
+        <div style="display:flex; justify-content:space-between;">
+          <span>Lv.${state.level}</span>
+          <span>HP ${state.hp}</span>
+        </div>
+        <div class="bar-bg" style="height:5px; margin:3px 0;"><div class="bar-fill-hp" style="width:${hpPct}%"></div></div>
+        <div style="font-size:10px; color:#d8b4fe; text-align:center;">
+          검기: ${'●'.repeat(state.ammo)}${'○'.repeat(state.maxAmmo - state.ammo)}
+        </div>
+      </div>
+
+      <!-- World-embedded Hologram Signposts -->
+      <div class="spatial-signpost" style="left:65px; top:195px;">
+        <div style="font-weight:bold; color:#c4b5fd;">[퀘스트 비석]</div>
+        <div>${state.questTitle} (${state.questProgress}/${state.questGoal})</div>
+        <div style="font-size:11px; color:#fde047; margin-top:2px;">보유 골드: ${state.gold}G | 점수: ${state.score}</div>
+      </div>
+
+      <div class="spatial-signpost" style="right:45px; top:275px; width:170px;">
+        <div style="font-size:11px; color:#93c5fd; margin-bottom:4px;">[구역 홀로그램 레이더]</div>
+        <div style="position:relative; width:100%; height:40px; background:rgba(15,23,42,0.7); border:1px solid #6366f1;">
+          <div style="position:absolute; bottom:4px; left:${minimapPlayerX}%; width:6px; height:6px; background:#34d399;"></div>
+        </div>
+        <div style="font-size:10px; margin-top:4px; color:#cbd5e1;">EXP ${expPct}% · ${state.fps} FPS</div>
+      </div>
+    `;
+  } else if (state.uiMode === 'meta') {
+    const dangerAlpha = state.hp <= 40 ? (1 - state.hp / 50) * 0.65 : 0;
+    const hurtFlash = state.player.hurtTimer > 0 ? 0.55 : 0;
+    const vignetteAlpha = Math.max(dangerAlpha, hurtFlash);
+
+    uiLayer.innerHTML = `
+      <div class="meta-visor"></div>
+      <div class="meta-damage-vignette" style="box-shadow: inset 0 0 110px rgba(220, 38, 38, ${vignetteAlpha});"></div>
+
+      <div class="meta-visor-hud">
+        <div>
+          [바이저 생체신호: ${state.hp > 40 ? '안정' : '위험! 혈압 저하'}] (${state.hp}%)<br>
+          [에테르 코어 동기화(탄약): ${state.ammo}/${state.maxAmmo}]
+        </div>
+        <div style="text-align:right;">
+          [지형 스캔 미니맵: 위치 ${minimapPlayerX}%]<br>
+          [광학 센서 주사율: ${state.fps} FPS]
+        </div>
+      </div>
+
+      <div class="meta-visor-bottom">
+        <div>
+          [임무 프로토콜]: ${state.questTitle} (${state.questProgress}/${state.questGoal})<br>
+          [전투 데이터(EXP)]: Lv.${state.level} (${expPct}%)
+        </div>
+        <div style="text-align:right;">
+          [전리품 스캔]: ${state.gold} G<br>
+          [전투 평가 점수]: ${state.score}
+        </div>
+      </div>
+    `;
+  }
+}
+
+// --- Main Animation Loop & FPS Counter ---
+let lastTime = performance.now();
+let frames = 0;
+let fpsTimer = lastTime;
+
+function loop(now) {
+  frames++;
+  if (now - fpsTimer >= 500) {
+    state.fps = Math.round((frames * 1000) / (now - fpsTimer));
+    frames = 0;
+    fpsTimer = now;
+  }
+
+  updatePhysics();
+  if (state.renderMode === 'raster') {
+    renderRaster();
+  } else {
+    renderVector();
+  }
+  renderUI();
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

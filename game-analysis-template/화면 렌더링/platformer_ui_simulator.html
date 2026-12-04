@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>플랫포머 UI & 렌더링 모드 시뮬레이터</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+  body {
+    background-color: #12141d;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Malgun Gothic", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  header {
+    width: 100%;
+    max-width: 1040px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    background: #1e2230;
+    padding: 12px 18px;
+    border-radius: 12px;
+    border: 1px solid #2e3448;
+  }
+  .title-area h1 {
+    font-size: 18px;
+    font-weight: 700;
+    color: #ffffff;
+  }
+  .title-area p {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-top: 2px;
+  }
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+  }
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #141722;
+    padding: 5px 8px;
+    border-radius: 8px;
+    border: 1px solid #2a3042;
+  }
+  .control-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #94a3b8;
+    margin-right: 4px;
+  }
+  button.btn {
+    background: #252b3d;
+    color: #cbd5e1;
+    border: 1px solid #363f57;
+    padding: 6px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  button.btn:hover {
+    background: #323a52;
+    color: #ffffff;
+  }
+  button.btn.active {
+    background: #3b82f6;
+    color: #ffffff;
+    border-color: #60a5fa;
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.4);
+  }
+  button.btn-action {
+    background: #10b981;
+    color: #06281e;
+    border-color: #34d399;
+  }
+  button.btn-action:hover {
+    background: #34d399;
+  }
+  .game-wrapper {
+    position: relative;
+    width: 100%;
+    max-width: 1040px;
+    aspect-ratio: 16 / 9;
+    background: #0d1017;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 2px solid #2e3448;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+  }
+  canvas, svg#vectorCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  canvas {
+    image-rendering: pixelated;
+  }
+  .hidden {
+    display: none !important;
+  }
+
+  /* ================= UI LAYERS ================= */
+  .ui-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  /* --- 1. NON-DIEGETIC (비디제틱: 전통적인 화면 고정 HUD) --- */
+  .nd-hud {
+    font-family: 'Courier New', Courier, monospace;
+  }
+  .nd-top-left {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    background: rgba(15, 20, 30, 0.85);
+    border: 2px solid #475569;
+    padding: 10px 14px;
+    border-radius: 6px;
+    min-width: 220px;
+  }
+  .nd-bar-row {
+    margin-bottom: 8px;
+  }
+  .nd-bar-row:last-child {
+    margin-bottom: 0;
+  }
+  .nd-bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: bold;
+    margin-bottom: 3px;
+  }
+  .nd-bar-track {
+    width: 100%;
+    height: 10px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .nd-bar-fill {
+    height: 100%;
+    transition: width 0.15s;
+  }
+  .nd-top-center {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 20, 30, 0.85);
+    border: 2px solid #475569;
+    padding: 8px 18px;
+    border-radius: 6px;
+    display: flex;
+    gap: 20px;
+    font-size: 13px;
+    font-weight: bold;
+  }
+  .nd-top-right {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .nd-fps {
+    background: rgba(15, 20, 30, 0.85);
+    border: 1px solid #475569;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #4ade80;
+    font-weight: bold;
+  }
+  .nd-minimap {
+    width: 150px;
+    height: 85px;
+    background: rgba(10, 15, 25, 0.9);
+    border: 2px solid #64748b;
+    border-radius: 4px;
+    position: relative;
+  }
+  .nd-quest {
+    position: absolute;
+    top: 145px;
+    right: 16px;
+    background: rgba(15, 20, 30, 0.85);
+    border-left: 4px solid #f59e0b;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    max-width: 210px;
+  }
+  .nd-bottom-left {
+    position: absolute;
+    bottom: 16px;
+    left: 16px;
+    background: rgba(15, 20, 30, 0.85);
+    border: 2px solid #475569;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: bold;
+  }
+
+  /* --- 2. DIEGETIC (디제틱: 게임 세계관 속 장치/소품에 내장된 UI) --- */
+  .diegetic-frame {
+    position: absolute;
+    inset: 0;
+    border: 14px solid #3a2d24;
+    box-shadow: inset 0 0 30px rgba(0,0,0,0.85);
+    pointer-events: none;
+  }
+  .diegetic-board {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    background: #5c4332;
+    border: 3px solid #2b1d14;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.6);
+    padding: 8px 12px;
+    border-radius: 4px;
+    color: #fef3c7;
+    font-family: Georgia, serif;
+    font-size: 12px;
+  }
+  .diegetic-parchment {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    background: #e7d5b8;
+    color: #3e2723;
+    border: 2px solid #8d6e63;
+    padding: 8px 12px;
+    border-radius: 3px;
+    font-family: Georgia, serif;
+    font-size: 12px;
+    box-shadow: 2px 4px 10px rgba(0,0,0,0.5);
+    width: 170px;
+  }
+  .diegetic-watch {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    background: radial-gradient(circle, #2c3539 60%, #b8860b 100%);
+    border: 3px solid #d4af37;
+    border-radius: 50%;
+    width: 96px;
+    height: 96px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: #fde047;
+    text-align: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.7);
+  }
+
+  /* --- 3. SPATIAL (공간형: 게임 월드 내 캐릭터/오브젝트 공간에 직접 배치) --- */
+  .spatial-world-tag {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(148, 163, 184, 0.5);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    white-space: nowrap;
+    backdrop-filter: blur(2px);
+  }
+  .spatial-hp-bar {
+    width: 64px;
+    height: 6px;
+    background: #334155;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 3px;
+  }
+  .spatial-signpost {
+    position: absolute;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px dashed #38bdf8;
+    color: #e0f2fe;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    transform: translate(-50%, -100%);
+  }
+
+  /* --- 4. META (메타: 화면 효과, 시점 연출, 바이저/크랙/데이터 오버레이) --- */
+  .meta-vignette {
+    position: absolute;
+    inset: 0;
+    transition: box-shadow 0.2s;
+  }
+  .meta-visor {
+    position: absolute;
+    inset: 0;
+    border-top: 24px solid rgba(6, 182, 212, 0.15);
+    border-bottom: 24px solid rgba(6, 182, 212, 0.15);
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(6, 182, 212, 0.03) 0px,
+      rgba(6, 182, 212, 0.03) 2px,
+      transparent 2px,
+      transparent 4px
+    );
+  }
+  .meta-corner {
+    position: absolute;
+    font-family: monospace;
+    color: #22d3ee;
+    text-shadow: 0 0 6px rgba(34, 211, 238, 0.7);
+    font-size: 12px;
+  }
+
+  .footer-info {
+    width: 100%;
+    max-width: 1040px;
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    background: #1e2230;
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid #2e3448;
+    font-size: 13px;
+    color: #cbd5e1;
+  }
+  .kbd {
+    background: #334155;
+    color: #f8fafc;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 12px;
+    border-bottom: 2px solid #1e293b;
+  }
+  .mode-badge {
+    color: #60a5fa;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-area">
+    <h1>플랫포머 렌더링 & 게임 UI 아키텍처 시뮬레이터</h1>
+    <p>렌더링 방식(래스터/벡터)과 4가지 게임 UI 유형을 실시간으로 전환하며 플레이하세요.</p>
+  </div>
+
+  <div class="controls-bar">
+    <!-- 렌더링 방식 선택 -->
+    <div class="control-group" id="renderGroup">
+      <span class="control-label">렌더링:</span>
+      <button class="btn active" data-render="raster">래스터 (픽셀 아트)</button>
+      <button class="btn" data-render="vector">벡터 (SVG/도형)</button>
+    </div>
+
+    <!-- UI 유형 선택 -->
+    <div class="control-group" id="uiGroup">
+      <span class="control-label">UI 유형:</span>
+      <button class="btn active" data-ui="non-diegetic">비디제틱</button>
+      <button class="btn" data-ui="diegetic">디제틱</button>
+      <button class="btn" data-ui="spatial">공간형</button>
+      <button class="btn" data-ui="meta">메타</button>
+    </div>
+
+    <!-- 인터랙션 및 다운로드 -->
+    <div class="control-group">
+      <button class="btn" id="btnDamage" title="체력 감소 테스트">피격(-15)</button>
+      <button class="btn" id="btnHeal" title="체력 회복">회복</button>
+      <button class="btn btn-action" id="btnDownload">HTML 다운로드</button>
+    </div>
+  </div>
+</header>
+
+<div class="game-wrapper" id="gameContainer">
+  <!-- 래스터 캔버스 -->
+  <canvas id="rasterCanvas" width="960" height="540"></canvas>
+
+  <!-- 벡터 SVG 캔버스 -->
+  <svg id="vectorCanvas" class="hidden" viewBox="0 0 960 540" preserveAspectRatio="none"></svg>
+
+  <!-- 1. 비디제틱 UI (Non-Diegetic) -->
+  <div id="ui-non-diegetic" class="ui-layer nd-hud">
+    <div class="nd-top-left">
+      <div class="nd-bar-row">
+        <div class="nd-bar-label"><span>HP (체력)</span><span id="nd-hp-text">100 / 100</span></div>
+        <div class="nd-bar-track"><div id="nd-hp-bar" class="nd-bar-fill" style="width:100%; background:#ef4444;"></div></div>
+      </div>
+      <div class="nd-bar-row">
+        <div class="nd-bar-label"><span>EXP (경험치 Lv.<span id="nd-lv">1</span>)</span><span id="nd-exp-text">20 / 100</span></div>
+        <div class="nd-bar-track"><div id="nd-exp-bar" class="nd-bar-fill" style="width:20%; background:#3b82f6;"></div></div>
+      </div>
+    </div>
+
+    <div class="nd-top-center">
+      <div>SCORE: <span id="nd-score" style="color:#facc15;">0</span></div>
+      <div>GOLD: <span id="nd-gold" style="color:#fbbf24;">150</span> G</div>
+    </div>
+
+    <div class="nd-top-right">
+      <div class="nd-fps">FPS: <span class="fps-val">60</span></div>
+      <canvas id="nd-minimap-canvas" class="nd-minimap" width="150" height="85"></canvas>
+    </div>
+
+    <div class="nd-quest">
+      <div style="color:#fbbf24; font-weight:bold; margin-bottom:3px;">[퀘스트 목표]</div>
+      <div id="nd-quest-text">보석 수집: 0 / 5개</div>
+    </div>
+
+    <div class="nd-bottom-left">
+      AMMO (탄약): <span id="nd-ammo" style="color:#38bdf8;">12 / 12</span> <span style="font-size:11px; color:#94a3b8;">[R: 재장전]</span>
+    </div>
+  </div>
+
+  <!-- 2. 디제틱 UI (Diegetic: 게임 세계관 속 물리적 장치) -->
+  <div id="ui-diegetic" class="ui-layer hidden">
+    <div class="diegetic-frame"></div>
+    <!-- 나무 게시판 형태의 상태판 -->
+    <div class="diegetic-board">
+      <div style="font-weight:bold; border-bottom:1px solid #8d6e63; padding-bottom:3px; margin-bottom:4px;">모험가 수첩 & 나침반</div>
+      <div>생명력 게이지: <span id="dg-hp">100%</span> (심장 박동석)</div>
+      <div>탄창 실린더: <span id="dg-ammo">12발</span> 장전됨</div>
+      <div>주머니 금화: <span id="dg-gold">150</span>닢 | 명성: <span id="dg-score">0</span></div>
+      <div>숙련도(EXP): Lv.<span id="dg-lv">1</span> (<span id="dg-exp">20</span>%)</div>
+      <div style="font-size:10px; color:#d6ccc2; margin-top:4px;">[크로노미터 주사율: <span class="fps-val">60</span>Hz]</div>
+    </div>
+    <!-- 양피지 지도 & 퀘스트 지령서 -->
+    <div class="diegetic-parchment">
+      <div style="font-weight:bold; text-align:center; border-bottom:1px dashed #795548; margin-bottom:4px;">왕국 지령서 & 지도</div>
+      <div id="dg-quest" style="font-size:11px; margin-bottom:6px;">목표: 5개의 마력 보석 회수 (0/5)</div>
+      <canvas id="dg-minimap-canvas" width="144" height="65" style="border:1px solid #8d6e63; background:#d7c09e;"></canvas>
+    </div>
+    <!-- 좌측 하단 회중시계/탄약통 -->
+    <div class="diegetic-watch">
+      <div style="font-weight:bold;">AMMO</div>
+      <div id="dg-watch-ammo" style="font-size:16px; font-weight:bold; color:#fff;">12</div>
+      <div>GOLD <span id="dg-watch-gold">150</span></div>
+    </div>
+  </div>
+
+  <!-- 3. 공간형 UI (Spatial: 3D/2D 월드 공간 내부에 배치) -->
+  <div id="ui-spatial" class="ui-layer hidden">
+    <!-- 캐릭터 머리 위 추적 태그 -->
+    <div id="sp-player-tag" class="spatial-world-tag">
+      <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:2px;">
+        <span style="color:#f87171;">HP <span id="sp-hp">100</span></span>
+        <span style="color:#38bdf8;">탄약 <span id="sp-ammo">12</span></span>
+      </div>
+      <div class="spatial-hp-bar"><div id="sp-hp-fill" style="width:100%; height:100%; background:#ef4444;"></div></div>
+      <div style="font-size:9px; color:#93c5fd;">Lv.<span id="sp-lv">1</span> EXP <span id="sp-exp">20</span>%</div>
+    </div>
+
+    <!-- 월드 내 홀로그램 이정표 (퀘스트 & 미니맵) -->
+    <div id="sp-world-sign" class="spatial-signpost" style="left: 260px; top: 310px;">
+      <div style="font-weight:bold; color:#38bdf8;">[구역 홀로그램 안내판]</div>
+      <div id="sp-quest">목표: 보석 0 / 5 수집</div>
+      <div>획득 금화: <span id="sp-gold">150</span>G | 점수: <span id="sp-score">0</span></div>
+      <canvas id="sp-minimap-canvas" width="130" height="55" style="margin-top:4px; border:1px solid #0284c7; background:rgba(2,132,199,0.15);"></canvas>
+      <div style="font-size:9px; color:#7dd3fc; margin-top:2px;">SYSTEM SYNC: <span class="fps-val">60</span> FPS</div>
+    </div>
+  </div>
+
+  <!-- 4. 메타 UI (Meta: 시점 바이저/화면 피격 효과/데이터 스캔) -->
+  <div id="ui-meta" class="ui-layer hidden">
+    <div id="meta-vignette" class="meta-vignette"></div>
+    <div class="meta-visor"></div>
+    <div class="meta-corner" style="top:32px; left:24px;">
+      <div>[BIO-SCAN // 생체 신호]</div>
+      <div id="mt-hp-status" style="font-size:15px; font-weight:bold; color:#4ade80;">상태: 정상 (100%)</div>
+      <div>신경 동기화(EXP): Lv.<span id="mt-lv">1</span> [<span id="mt-exp">20</span>%]</div>
+      <div>잔여 탄환 파형: <span id="mt-ammo">||||||||||||</span> (<span id="mt-ammo-num">12</span>)</div>
+    </div>
+    <div class="meta-corner" style="top:32px; right:24px; text-align:right;">
+      <div>RENDER RATE: <span class="fps-val">60</span> FPS</div>
+      <div>DATA SCORE: <span id="mt-score">0</span> | CREDITS: <span id="mt-gold">150</span></div>
+      <div id="mt-quest" style="color:#fbbf24; margin-top:4px;">DIRECTIVE: 보석 0/5 확보</div>
+      <canvas id="mt-minimap-canvas" width="140" height="70" style="margin-top:6px; border:1px solid #22d3ee; background:rgba(6,182,212,0.1);"></canvas>
+    </div>
+    <div class="meta-corner" style="bottom:32px; left:50%; transform:translateX(-50%); text-align:center;">
+      <span id="mt-warning">OPTICAL VISOR ACTIVE - 피격 시 화면 외곽에 혈흔/노이즈 경고 발생</span>
+    </div>
+  </div>
+</div>
+
+<div class="footer-info">
+  <div>
+    <strong>조작법:</strong>
+    <span class="kbd">A</span> <span class="kbd">D</span> 또는 <span class="kbd">←</span> <span class="kbd">→</span> 이동 &nbsp;|&nbsp;
+    <span class="kbd">W</span> / <span class="kbd">Space</span> 점프 &nbsp;|&nbsp;
+    <span class="kbd">J</span> / <span class="kbd">클릭</span> 사격 &nbsp;|&nbsp;
+    <span class="kbd">R</span> 재장전
+  </div>
+  <div id="ui-desc-text">
+    현재 UI: <span class="mode-badge">비디제틱 (Non-Diegetic)</span> - 게임 세계 외부에 고정된 전통적 HUD 방식
+  </div>
+</div>
+
+<script>
+// 업로드된 이미지에서 추출한 16x16 캐릭터 픽셀 데이터
+const CHAR_PIXELS = [[null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, "#8c2f10", "#8a2c12", "#8a2c12", "#892d16", null, null, null, null, null, null, null], [null, null, null, null, null, "#892f15", "#8a2c12", "#8a2c12", "#8a2c12", "#8e2c0f", null, null, null, null, null, null], [null, null, null, null, null, "#ffd1a5", "#ffc69c", "#ffc69a", "#ffc59d", "#fdc39b", null, null, null, null, null, null], [null, null, null, null, "#a2177c", "#ffc69e", "#fec89a", "#fec89a", "#010100", "#fcc99c", null, null, null, null, null, null], [null, null, null, null, "#ae088e", "#ffc79c", "#fec79e", "#fec89c", "#fcc99a", "#fec99d", null, null, null, null, null, null], [null, null, null, null, "#7a0094", "#a62505", "#ffc59c", "#fec89a", "#ffc69c", "#9e280c", "#9d24cb", "#9b1d66", "#e817b1", null, null, null], [null, null, null, null, "#9b0eb2", "#c84e0f", "#c94f10", "#a3270b", "#ea6c18", "#9e08b1", "#6f0b8f", "#d06531", "#e518b3", null, null, null], [null, null, null, null, "#9e0ab8", "#c74b0f", "#c84e0f", "#ec6a1e", "#a32806", "#ed6921", "#a306af", "#fdc5aa", "#ea19bc", null, null, null], [null, null, null, null, "#9f0dba", "#c14c07", "#c84e0f", "#851e0b", "#a8280b", "#851e0f", "#841e08", "#fda47c", null, null, null, null], [null, null, null, null, "#a300bb", "#c84a17", "#c84e0f", "#c84e0f", "#ea6b1a", "#af3e12", "#8604a6", "#ca08b4", null, null, null, null], [null, null, null, null, null, "#a22705", "#ef6a1d", "#ef6b19", "#c84d0a", "#a1280d", null, null, null, null, null, null], [null, null, null, null, null, "#a62707", "#851e0f", "#881e11", "#a72808", "#a9270d", null, null, null, null, null, null], [null, null, null, null, null, "#a92808", "#85200e", null, "#891d10", "#a9280b", null, null, null, null, null, null]];
+
+// 상태 관리
+const state = {
+  renderMode: 'raster', // 'raster' | 'vector'
+  uiMode: 'non-diegetic', // 'non-diegetic' | 'diegetic' | 'spatial' | 'meta'
+  hp: 100,
+  maxHp: 100,
+  ammo: 12,
+  maxAmmo: 12,
+  gold: 150,
+  score: 0,
+  exp: 20,
+  level: 1,
+  gemsCollected: 0,
+  totalGems: 5,
+  fps: 60
+};
+
+// 게임 물리 및 엔티티
+const WORLD_W = 960;
+const WORLD_H = 540;
+const GRAVITY = 0.55;
+
+const player = {
+  x: 120,
+  y: 350,
+  w: 44,
+  h: 44,
+  vx: 0,
+  vy: 0,
+  speed: 4.2,
+  jumpForce: -11.5,
+  grounded: false,
+  facing: 1, // 1: right, -1: left
+  invuln: 0
+};
+
+const platforms = [
+  { x: 0, y: 460, w: 960, h: 80, type: 'ground' },
+  { x: 180, y: 360, w: 180, h: 20, type: 'plat' },
+  { x: 440, y: 290, w: 180, h: 20, type: 'plat' },
+  { x: 700, y: 220, w: 190, h: 20, type: 'plat' },
+  { x: 660, y: 370, w: 150, h: 20, type: 'plat' },
+  { x: 40, y: 240, w: 140, h: 20, type: 'plat' }
+];
+
+let gems = [
+  { x: 260, y: 325, collected: false },
+  { x: 520, y: 255, collected: false },
+  { x: 785, y: 185, collected: false },
+  { x: 100, y: 205, collected: false },
+  { x: 730, y: 335, collected: false }
+];
+
+let enemies = [
+  { x: 500, y: 424, w: 36, h: 36, vx: 1.5, minX: 380, maxX: 780, hp: 30 },
+  { x: 750, y: 184, w: 36, h: 36, vx: 1.2, minX: 705, maxX: 850, hp: 30 }
+];
+
+let bullets = [];
+let particles = [];
+
+// 입력 처리
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    if (player.grounded) {
+      player.vy = player.jumpForce;
+      player.grounded = false;
+    }
+  }
+  if (e.code === 'KeyJ' || e.code === 'KeyZ') shoot();
+  if (e.code === 'KeyR') reload();
+});
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+document.getElementById('gameContainer').addEventListener('mousedown', e => {
+  if (e.target.tagName !== 'BUTTON') shoot();
+});
+
+function shoot() {
+  if (state.ammo <= 0) return;
+  state.ammo--;
+  bullets.push({
+    x: player.x + (player.facing === 1 ? player.w : -8),
+    y: player.y + player.h * 0.5,
+    vx: player.facing * 10,
+    life: 60
+  });
+  updateAllUI();
+}
+
+function reload() {
+  state.ammo = state.maxAmmo;
+  updateAllUI();
+}
+
+function takeDamage(amount) {
+  state.hp = Math.max(0, state.hp - amount);
+  player.invuln = 45;
+  for (let i = 0; i < 12; i++) {
+    particles.push({
+      x: player.x + player.w/2,
+      y: player.y + player.h/2,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6,
+      color: '#ef4444',
+      life: 25
+    });
+  }
+  updateAllUI();
+}
+
+// UI 설명 매핑
+const uiDescriptions = {
+  'non-diegetic': '비디제틱 (Non-Diegetic) - 게임 세계 외부 화면 모서리에 고정된 전통적 HUD 방식',
+  'diegetic': '디제틱 (Diegetic) - 나무 수첩, 양피지 지도, 회중시계 등 게임 세계관 내 소품으로 표현',
+  'spatial': '공간형 (Spatial) - 캐릭터 머리 위 상태바 및 월드 내 홀로그램 안내판 등 공간 속에 배치',
+  'meta': '메타 (Meta) - 헬멧 바이저 스캔라인과 체력 저하 시 화면 가장자리 혈흔/경고 연출'
+};
+
+// 버튼 이벤트 바인딩
+document.querySelectorAll('#renderGroup .btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#renderGroup .btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.renderMode = btn.dataset.render;
+    if (state.renderMode === 'raster') {
+      document.getElementById('rasterCanvas').classList.remove('hidden');
+      document.getElementById('vectorCanvas').classList.add('hidden');
+    } else {
+      document.getElementById('rasterCanvas').classList.add('hidden');
+      document.getElementById('vectorCanvas').classList.remove('hidden');
+    }
+  });
+});
+
+document.querySelectorAll('#uiGroup .btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#uiGroup .btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.uiMode = btn.dataset.ui;
+    document.querySelectorAll('.ui-layer').forEach(layer => layer.classList.add('hidden'));
+    document.getElementById('ui-' + state.uiMode).classList.remove('hidden');
+    document.getElementById('ui-desc-text').innerHTML =
+      `현재 UI: <span class="mode-badge">${uiDescriptions[state.uiMode].split(' - ')[0]}</span> - ${uiDescriptions[state.uiMode].split(' - ')[1]}`;
+    updateAllUI();
+  });
+});
+
+document.getElementById('btnDamage').addEventListener('click', () => takeDamage(15));
+document.getElementById('btnHeal').addEventListener('click', () => {
+  state.hp = state.maxHp;
+  state.ammo = state.maxAmmo;
+  updateAllUI();
+});
+
+// HTML 파일 다운로드 기능
+document.getElementById('btnDownload').addEventListener('click', () => {
+  const htmlSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'platformer_ui_simulator.html';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+
+// 모든 UI 업데이트
+function updateAllUI() {
+  const hpPct = Math.round((state.hp / state.maxHp) * 100);
+  const expPct = Math.round((state.exp / 100) * 100);
+  const questStr = state.gemsCollected >= state.totalGems
+    ? '퀘스트 완료! (5/5)'
+    : `보석 수집: ${state.gemsCollected} / ${state.totalGems}개`;
+
+  // 1. Non-Diegetic
+  document.getElementById('nd-hp-text').textContent = `${state.hp} / ${state.maxHp}`;
+  document.getElementById('nd-hp-bar').style.width = hpPct + '%';
+  document.getElementById('nd-lv').textContent = state.level;
+  document.getElementById('nd-exp-text').textContent = `${state.exp} / 100`;
+  document.getElementById('nd-exp-bar').style.width = expPct + '%';
+  document.getElementById('nd-score').textContent = state.score;
+  document.getElementById('nd-gold').textContent = state.gold;
+  document.getElementById('nd-ammo').textContent = `${state.ammo} / ${state.maxAmmo}`;
+  document.getElementById('nd-quest-text').textContent = questStr;
+
+  // 2. Diegetic
+  document.getElementById('dg-hp').textContent = hpPct + '%';
+  document.getElementById('dg-ammo').textContent = state.ammo + '발';
+  document.getElementById('dg-gold').textContent = state.gold;
+  document.getElementById('dg-score').textContent = state.score;
+  document.getElementById('dg-lv').textContent = state.level;
+  document.getElementById('dg-exp').textContent = expPct;
+  document.getElementById('dg-quest').textContent = '목표: ' + questStr;
+  document.getElementById('dg-watch-ammo').textContent = state.ammo;
+  document.getElementById('dg-watch-gold').textContent = state.gold;
+
+  // 3. Spatial
+  document.getElementById('sp-hp').textContent = state.hp;
+  document.getElementById('sp-hp-fill').style.width = hpPct + '%';
+  document.getElementById('sp-ammo').textContent = state.ammo;
+  document.getElementById('sp-lv').textContent = state.level;
+  document.getElementById('sp-exp').textContent = expPct;
+  document.getElementById('sp-quest').textContent = '목표: ' + questStr;
+  document.getElementById('sp-gold').textContent = state.gold;
+  document.getElementById('sp-score').textContent = state.score;
+
+  // 4. Meta
+  const mtStatus = document.getElementById('mt-hp-status');
+  const mtVig = document.getElementById('meta-vignette');
+  if (hpPct > 60) {
+    mtStatus.textContent = `상태: 정상 (${hpPct}%)`;
+    mtStatus.style.color = '#4ade80';
+    mtVig.style.boxShadow = 'inset 0 0 40px rgba(6, 182, 212, 0.2)';
+  } else if (hpPct > 30) {
+    mtStatus.textContent = `경고: 외상 감지 (${hpPct}%)`;
+    mtStatus.style.color = '#facc15';
+    mtVig.style.boxShadow = 'inset 0 0 70px rgba(234, 179, 8, 0.45)';
+  } else {
+    mtStatus.textContent = `위험: 생명 위독 (${hpPct}%)`;
+    mtStatus.style.color = '#ef4444';
+    mtVig.style.boxShadow = 'inset 0 0 110px rgba(239, 68, 68, 0.8)';
+  }
+  document.getElementById('mt-lv').textContent = state.level;
+  document.getElementById('mt-exp').textContent = expPct;
+  document.getElementById('mt-ammo').textContent = '|'.repeat(state.ammo);
+  document.getElementById('mt-ammo-num').textContent = state.ammo;
+  document.getElementById('mt-score').textContent = state.score;
+  document.getElementById('mt-gold').textContent = state.gold;
+  document.getElementById('mt-quest').textContent = 'DIRECTIVE: ' + questStr;
+}
+
+// 미니맵 렌더링 헬퍼
+function drawMinimap(canvasId, bgColor, platColor, playerColor) {
+  const c = document.getElementById(canvasId);
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const sx = c.width / WORLD_W;
+  const sy = c.height / WORLD_H;
+
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (bgColor) {
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, c.width, c.height);
+  }
+
+  // 플랫폼
+  ctx.fillStyle = platColor;
+  platforms.forEach(p => {
+    ctx.fillRect(p.x * sx, p.y * sy, p.w * sx, Math.max(2, p.h * sy));
+  });
+
+  // 보석
+  ctx.fillStyle = '#38bdf8';
+  gems.forEach(g => {
+    if (!g.collected) {
+      ctx.fillRect(g.x * sx - 2, g.y * sy - 2, 4, 4);
+    }
+  });
+
+  // 적
+  ctx.fillStyle = '#ef4444';
+  enemies.forEach(e => {
+    ctx.fillRect(e.x * sx, e.y * sy, 4, 4);
+  });
+
+  // 플레이어
+  ctx.fillStyle = playerColor;
+  ctx.fillRect(player.x * sx, player.y * sy, 5, 5);
+}
+
+// 물리 업데이트
+function updatePhysics() {
+  if (keys['ArrowLeft'] || keys['KeyA']) {
+    player.vx = -player.speed;
+    player.facing = -1;
+  } else if (keys['ArrowRight'] || keys['KeyD']) {
+    player.vx = player.speed;
+    player.facing = 1;
+  } else {
+    player.vx *= 0.8;
+  }
+
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > WORLD_W) player.x = WORLD_W - player.w;
+
+  player.grounded = false;
+  platforms.forEach(p => {
+    if (player.x + player.w > p.x && player.x < p.x + p.w) {
+      if (player.y + player.h >= p.y && player.y + player.h - player.vy <= p.y + 12 && player.vy >= 0) {
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.grounded = true;
+      }
+    }
+  });
+
+  if (player.invuln > 0) player.invuln--;
+
+  // 보석 수집
+  gems.forEach(g => {
+    if (!g.collected) {
+      const dx = (player.x + player.w/2) - g.x;
+      const dy = (player.y + player.h/2) - g.y;
+      if (Math.hypot(dx, dy) < 32) {
+        g.collected = true;
+        state.gemsCollected++;
+        state.score += 250;
+        state.gold += 30;
+        addExp(25);
+        updateAllUI();
+      }
+    }
+  });
+
+  // 적 이동 및 충돌
+  enemies.forEach((e, idx) => {
+    e.x += e.vx;
+    if (e.x < e.minX || e.x > e.maxX) e.vx *= -1;
+
+    if (player.invuln === 0 &&
+        player.x < e.x + e.w && player.x + player.w > e.x &&
+        player.y < e.y + e.h && player.y + player.h > e.y) {
+      takeDamage(15);
+    }
+  });
+
+  // 탄환 이동
+  bullets.forEach((b, bIdx) => {
+    b.x += b.vx;
+    b.life--;
+    enemies.forEach((e, eIdx) => {
+      if (b.x > e.x && b.x < e.x + e.w && b.y > e.y && b.y < e.y + e.h) {
+        b.life = 0;
+        e.hp -= 15;
+        state.score += 50;
+        if (e.hp <= 0) {
+          enemies.splice(eIdx, 1);
+          state.score += 300;
+          state.gold += 50;
+          addExp(40);
+        }
+        updateAllUI();
+      }
+    });
+  });
+  bullets = bullets.filter(b => b.life > 0 && b.x > 0 && b.x < WORLD_W);
+
+  // 파티클
+  particles.forEach(pt => {
+    pt.x += pt.vx;
+    pt.y += pt.vy;
+    pt.life--;
+  });
+  particles = particles.filter(pt => pt.life > 0);
+
+  // 공간형 UI 위치 동기화
+  if (state.uiMode === 'spatial') {
+    const container = document.getElementById('gameContainer');
+    const scaleX = container.clientWidth / WORLD_W;
+    const scaleY = container.clientHeight / WORLD_H;
+    const tag = document.getElementById('sp-player-tag');
+    tag.style.left = ((player.x + player.w / 2) * scaleX) + 'px';
+    tag.style.top = ((player.y - 8) * scaleY) + 'px';
+
+    const sign = document.getElementById('sp-world-sign');
+    sign.style.left = (270 * scaleX) + 'px';
+    sign.style.top = (355 * scaleY) + 'px';
+  }
+}
+
+function addExp(amount) {
+  state.exp += amount;
+  if (state.exp >= 100) {
+    state.level++;
+    state.exp -= 100;
+  }
+}
+
+// ================= 1. 래스터 (픽셀 아트) 렌더링 =================
+const rCanvas = document.getElementById('rasterCanvas');
+const rCtx = rCanvas.getContext('2d');
+
+function drawRaster() {
+  // 밤하늘 픽셀 배경
+  rCtx.fillStyle = '#141829';
+  rCtx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+  // 픽셀 별
+  rCtx.fillStyle = '#64748b';
+  for (let i = 0; i < 30; i++) {
+    rCtx.fillRect((i * 73) % WORLD_W, (i * 41) % 300, 4, 4);
+  }
+
+  // 플랫폼 (픽셀 타일 스타일)
+  platforms.forEach(p => {
+    rCtx.fillStyle = p.type === 'ground' ? '#3f2e21' : '#475569';
+    rCtx.fillRect(p.x, p.y, p.w, p.h);
+    // 상단 잔디/테두리 픽셀
+    rCtx.fillStyle = p.type === 'ground' ? '#22c55e' : '#94a3b8';
+    rCtx.fillRect(p.x, p.y, p.w, 6);
+    // 픽셀 블록 격자 디테일
+    rCtx.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let bx = p.x; bx < p.x + p.w; bx += 20) {
+      rCtx.fillRect(bx, p.y + 6, 2, p.h - 6);
+    }
+  });
+
+  // 보석 (픽셀 다이아몬드)
+  gems.forEach(g => {
+    if (g.collected) return;
+    rCtx.fillStyle = '#0ea5e9';
+    rCtx.fillRect(g.x - 8, g.y - 8, 16, 16);
+    rCtx.fillStyle = '#bae6fd';
+    rCtx.fillRect(g.x - 4, g.y - 4, 6, 6);
+  });
+
+  // 적 (픽셀 슬라임)
+  enemies.forEach(e => {
+    rCtx.fillStyle = '#dc2626';
+    rCtx.fillRect(e.x, e.y + 6, e.w, e.h - 6);
+    rCtx.fillRect(e.x + 6, e.y, e.w - 12, 6);
+    rCtx.fillStyle = '#fef08a';
+    rCtx.fillRect(e.x + 8, e.y + 12, 6, 6);
+    rCtx.fillRect(e.x + 22, e.y + 12, 6, 6);
+  });
+
+  // 업로드된 캐릭터 픽셀 아트 그리기
+  if (player.invuln % 4 < 2) {
+    const pSize = player.w / 16;
+    for (let gy = 0; gy < 16; gy++) {
+      for (let gx = 0; gx < 16; gx++) {
+        const col = CHAR_PIXELS[gy][gx];
+        if (!col) continue;
+        rCtx.fillStyle = col;
+        const drawX = player.facing === 1
+          ? player.x + gx * pSize
+          : player.x + (15 - gx) * pSize;
+        rCtx.fillRect(Math.floor(drawX), Math.floor(player.y + gy * pSize), Math.ceil(pSize), Math.ceil(pSize));
+      }
+    }
+  }
+
+  // 탄환
+  rCtx.fillStyle = '#38bdf8';
+  bullets.forEach(b => {
+    rCtx.fillRect(b.x, b.y - 3, 12, 6);
+  });
+
+  // 파티클
+  particles.forEach(pt => {
+    rCtx.fillStyle = pt.color;
+    rCtx.fillRect(pt.x, pt.y, 4, 4);
+  });
+}
+
+// ================= 2. 벡터 (SVG 도형) 렌더링 =================
+const vSvg = document.getElementById('vectorCanvas');
+
+function drawVector() {
+  let svgHTML = `
+    <defs>
+      <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0f172a"/>
+        <stop offset="100%" stop-color="#1e293b"/>
+      </linearGradient>
+      <linearGradient id="platGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#64748b"/>
+        <stop offset="100%" stop-color="#334155"/>
+      </linearGradient>
+    </defs>
+    <rect width="960" height="540" fill="url(#skyGrad)"/>
+    <circle cx="820" cy="90" r="36" fill="#fef08a" opacity="0.15"/>
+    <circle cx="820" cy="90" r="24" fill="#fef08a" opacity="0.85"/>
+  `;
+
+  // 플랫폼 (매끄러운 라운드 사각형 벡터)
+  platforms.forEach(p => {
+    const fill = p.type === 'ground' ? '#2d3748' : 'url(#platGrad)';
+    const topStroke = p.type === 'ground' ? '#10b981' : '#cbd5e1';
+    svgHTML += `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6" fill="${fill}" stroke="#1e293b" stroke-width="2"/>`;
+    svgHTML += `<line x1="${p.x+4}" y1="${p.y+2}" x2="${p.x+p.w-4}" y2="${p.y+2}" stroke="${topStroke}" stroke-width="4" stroke-linecap="round"/>`;
+  });
+
+  // 보석 (정밀 다각형 벡터)
+  gems.forEach(g => {
+    if (g.collected) return;
+    svgHTML += `<polygon points="${g.x},${g.y-12} ${g.x+10},${g.y} ${g.x},${g.y+12} ${g.x-10},${g.y}" fill="#38bdf8" stroke="#e0f2fe" stroke-width="2"/>`;
+  });
+
+  // 적 (곡선 벡터)
+  enemies.forEach(e => {
+    svgHTML += `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="14" fill="#ef4444" stroke="#fca5a5" stroke-width="2"/>`;
+    svgHTML += `<circle cx="${e.x+12}" cy="${e.y+15}" r="3.5" fill="#fef08a"/>`;
+    svgHTML += `<circle cx="${e.x+24}" cy="${e.y+15}" r="3.5" fill="#fef08a"/>`;
+  });
+
+  // 캐릭터 (원본 캐릭터 디자인을 매끄러운 벡터 패스/도형으로 재해석)
+  if (player.invuln % 4 < 2) {
+    const cx = player.x + player.w / 2;
+    const cy = player.y + player.h / 2;
+    const scaleX = player.facing;
+    svgHTML += `
+      <g transform="translate(${cx}, ${cy}) scale(${scaleX}, 1) translate(${-player.w/2}, ${-player.h/2})">
+        <!-- 보라색 배낭 -->
+        <rect x="4" y="14" width="10" height="20" rx="4" fill="#7e22ce" stroke="#581c87" stroke-width="1.5"/>
+        <!-- 갈색 코트 몸통 -->
+        <rect x="12" y="18" width="18" height="18" rx="4" fill="#c2410c" stroke="#7c2d12" stroke-width="1.5"/>
+        <!-- 다리 -->
+        <rect x="13" y="34" width="6" height="9" rx="2" fill="#9a3412"/>
+        <rect x="22" y="34" width="6" height="9" rx="2" fill="#9a3412"/>
+        <!-- 얼굴 -->
+        <rect x="13" y="7" width="17" height="13" rx="5" fill="#fed7aa" stroke="#fdba74" stroke-width="1"/>
+        <!-- 눈 -->
+        <circle cx="25" cy="13" r="2" fill="#0f172a"/>
+        <!-- 갈색 챙모자 -->
+        <ellipse cx="21" cy="7" rx="14" ry="3" fill="#78350f"/>
+        <path d="M12,7 Q21,-2 30,7 Z" fill="#92400e"/>
+        <!-- 무기/팔 -->
+        <rect x="24" y="21" width="13" height="6" rx="3" fill="#a855f7"/>
+      </g>
+    `;
+  }
+
+  // 탄환 (빛나는 벡터 캡슐)
+  bullets.forEach(b => {
+    svgHTML += `<rect x="${b.x}" y="${b.y-3}" width="14" height="6" rx="3" fill="#38bdf8" stroke="#ffffff" stroke-width="1"/>`;
+  });
+
+  vSvg.innerHTML = svgHTML;
+}
+
+// 메인 루프 & FPS 측정
+let lastTime = performance.now();
+let frames = 0;
+
+function gameLoop(now) {
+  frames++;
+  if (now - lastTime >= 500) {
+    state.fps = Math.round((frames * 1000) / (now - lastTime));
+    document.querySelectorAll('.fps-val').forEach(el => el.textContent = state.fps);
+    frames = 0;
+    lastTime = now;
+  }
+
+  updatePhysics();
+
+  if (state.renderMode === 'raster') {
+    drawRaster();
+  } else {
+    drawVector();
+  }
+
+  // 활성 UI의 미니맵 갱신
+  if (state.uiMode === 'non-diegetic') drawMinimap('nd-minimap-canvas', '#0f172a', '#64748b', '#facc15');
+  if (state.uiMode === 'diegetic') drawMinimap('dg-minimap-canvas', '#d7c09e', '#795548', '#b91c1c');
+  if (state.uiMode === 'spatial') drawMinimap('sp-minimap-canvas', null, '#38bdf8', '#fde047');
+  if (state.uiMode === 'meta') drawMinimap('mt-minimap-canvas', null, '#22d3ee', '#ffffff');
+
+  requestAnimationFrame(gameLoop);
+}
+
+updateAllUI();
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
