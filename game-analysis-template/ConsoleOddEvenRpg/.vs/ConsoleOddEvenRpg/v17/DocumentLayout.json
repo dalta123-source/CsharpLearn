@@ -1,0 +1,54 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\CSH\\CsharpLearn\\game-analysis-template\\ConsoleOddEvenRpg\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{527A2B84-D3DE-BB10-8434-BFFFB9BE7F6D}|ConsoleOddEvenRpg.csproj|c:\\csh\\csharplearn\\game-analysis-template\\consoleoddevenrpg\\scenes\\towngamescene.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{527A2B84-D3DE-BB10-8434-BFFFB9BE7F6D}|ConsoleOddEvenRpg.csproj|solutionrelative:scenes\\towngamescene.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{527A2B84-D3DE-BB10-8434-BFFFB9BE7F6D}|ConsoleOddEvenRpg.csproj|c:\\csh\\csharplearn\\game-analysis-template\\consoleoddevenrpg\\game\\spritelibrary.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{527A2B84-D3DE-BB10-8434-BFFFB9BE7F6D}|ConsoleOddEvenRpg.csproj|solutionrelative:game\\spritelibrary.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 0,
+          "Children": [
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "TownGameScene.cs",
+              "DocumentMoniker": "C:\\CSH\\CsharpLearn\\game-analysis-template\\ConsoleOddEvenRpg\\Scenes\\TownGameScene.cs",
+              "RelativeDocumentMoniker": "Scenes\\TownGameScene.cs",
+              "ToolTip": "C:\\CSH\\CsharpLearn\\game-analysis-template\\ConsoleOddEvenRpg\\Scenes\\TownGameScene.cs",
+              "RelativeToolTip": "Scenes\\TownGameScene.cs",
+              "ViewState": "AgIAAD0AAAAAAAAAAAArwE4AAAAxAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-07T12:35:20.659Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "SpriteLibrary.cs",
+              "DocumentMoniker": "C:\\CSH\\CsharpLearn\\game-analysis-template\\ConsoleOddEvenRpg\\Game\\SpriteLibrary.cs",
+              "RelativeDocumentMoniker": "Game\\SpriteLibrary.cs",
+              "ToolTip": "C:\\CSH\\CsharpLearn\\game-analysis-template\\ConsoleOddEvenRpg\\Game\\SpriteLibrary.cs",
+              "RelativeToolTip": "Game\\SpriteLibrary.cs",
+              "ViewState": "AgIAADAAAAAAAAAAAAArwEAAAAAUAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-07T12:33:53.006Z",
+              "EditorCaption": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

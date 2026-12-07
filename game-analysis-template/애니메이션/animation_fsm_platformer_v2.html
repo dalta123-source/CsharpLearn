@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>애니메이션 상태 머신(FSM) 액션 플랫포머 v2</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #0f172a;
+    color: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    background-color: #1e293b;
+    padding: 10px 24px;
+    border-bottom: 1px solid #334155;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  header h1 { font-size: 17px; font-weight: 700; color: #38bdf8; }
+  .header-sub { font-size: 12px; color: #94a3b8; }
+  
+  .main-container {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* 왼쪽 게임 영역 */
+  .game-panel {
+    flex: 1.15;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    gap: 10px;
+    border-right: 1px solid #334155;
+  }
+  .canvas-wrapper {
+    position: relative;
+    flex: 1;
+    background: #020617;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 2px solid #334155;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .controls-bar {
+    background: #1e293b;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #334155;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-size: 12px;
+  }
+  .key-item { display: flex; align-items: center; gap: 5px; color: #cbd5e1; }
+  kbd {
+    background: #334155;
+    color: #f8fafc;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-weight: bold;
+    border-bottom: 2px solid #0f172a;
+    font-size: 11px;
+  }
+  .kbd-weapon { background: #0369a1; border-bottom-color: #0c4a6e; }
+
+  /* 오른쪽 FSM 모니터 영역 */
+  .fsm-panel {
+    flex: 0.85;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    gap: 10px;
+    background: #111827;
+    overflow-y: auto;
+  }
+  .status-card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .status-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .current-state-badge {
+    font-size: 14px;
+    font-weight: 800;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #fff;
+    letter-spacing: 0.5px;
+  }
+  .weapon-badge {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: #334155;
+    color: #f8fafc;
+  }
+  .weapon-badge.sword {
+    background: #0284c7;
+    color: #ffffff;
+  }
+  .params-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .param-box {
+    background: #0f172a;
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px solid #1e293b;
+    font-size: 12px;
+  }
+  .param-name { color: #94a3b8; font-size: 11px; margin-bottom: 2px; }
+  .param-val { font-family: monospace; font-weight: bold; font-size: 13px; color: #38bdf8; }
+  .param-val.true { color: #4ade80; }
+  .param-val.false { color: #f87171; }
+
+  .svg-container {
+    flex: 1;
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #334155;
+    min-height: 360px;
+  }
+  .svg-container svg {
+    width: 100%;
+    height: 100%;
+    max-height: 460px;
+  }
+
+  /* SVG 노드 강조 스타일 */
+  .fsm-node rect {
+    transition: all 0.12s ease;
+  }
+  .fsm-node.active rect {
+    stroke: #f43f5e !important;
+    stroke-width: 4.5px !important;
+    filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.65));
+  }
+  .fsm-node.active text {
+    font-weight: 900;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🎮 애니메이션 FSM 플랫포머 — 무기 전환 & 대상 유형 테스트</h1>
+  </div>
+  <div class="header-sub">1: 맨손 / 2: 칼 | 대상: 표적(연습), 시민(중립), 불량배(적대)</div>
+</header>
+
+<div class="main-container">
+  <!-- 왼쪽: 게임 캔버스 & 조작법 -->
+  <div class="game-panel">
+    <div class="canvas-wrapper">
+      <canvas id="gameCanvas" width="840" height="500"></canvas>
+    </div>
+    <div class="controls-bar">
+      <div class="key-item"><kbd class="kbd-weapon">1</kbd> 맨손</div>
+      <div class="key-item"><kbd class="kbd-weapon">2</kbd> 칼 장착</div>
+      <div class="key-item"><kbd>←</kbd><kbd>→</kbd> 걷기</div>
+      <div class="key-item"><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> 달리기</div>
+      <div class="key-item"><kbd>↓</kbd> 웅크리기</div>
+      <div class="key-item"><kbd>수풀</kbd>+<kbd>↓</kbd> 숨기</div>
+      <div class="key-item"><kbd>Space</kbd> 점프</div>
+      <div class="key-item"><kbd>Z</kbd> 공격</div>
+      <div class="key-item"><kbd>R</kbd> 대상 리셋</div>
+    </div>
+  </div>
+
+  <!-- 오른쪽: 실시간 파라미터 & SVG FSM 다이어그램 -->
+  <div class="fsm-panel">
+    <div class="status-card">
+      <div class="status-header">
+        <span style="font-size:13px; color:#cbd5e1; font-weight:600;">현재 상태 / 무기</span>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span id="weaponBadge" class="weapon-badge">👊 맨손 (1)</span>
+          <span id="stateBadge" class="current-state-badge">IDLE (대기)</span>
+        </div>
+      </div>
+      <div class="params-grid">
+        <div class="param-box">
+          <div class="param-name">Speed (이동속도)</div>
+          <div id="paramSpeed" class="param-val">0.00</div>
+        </div>
+        <div class="param-box">
+          <div class="param-name">IsGrounded (착지)</div>
+          <div id="paramGrounded" class="param-val true">TRUE</div>
+        </div>
+        <div class="param-box">
+          <div class="param-name">VelocityY (수직속도)</div>
+          <div id="paramVelY" class="param-val">0.0</div>
+        </div>
+        <div class="param-box">
+          <div class="param-name">IsCrouching (웅크림)</div>
+          <div id="paramCrouch" class="param-val false">FALSE</div>
+        </div>
+        <div class="param-box">
+          <div class="param-name">IsHiding (은신중)</div>
+          <div id="paramHide" class="param-val false">FALSE</div>
+        </div>
+        <div class="param-box">
+          <div class="param-name">Weapon (장착무기)</div>
+          <div id="paramWeapon" class="param-val">UNARMED</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="svg-container">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 620">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+          </marker>
+          <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+          </marker>
+          <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
+          </marker>
+          <style>
+            .title { font-family: sans-serif; font-size: 16px; font-weight: bold; fill: #1e293b; }
+            .group-box { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 2; stroke-dasharray: 6,4; rx: 12; }
+            .group-label { font-family: sans-serif; font-size: 12px; font-weight: bold; fill: #64748b; }
+            .node { stroke-width: 2; rx: 8; }
+            .node-text { font-family: sans-serif; font-size: 14px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
+            .cond-text { font-family: sans-serif; font-size: 11px; fill: #475569; text-anchor: middle; }
+            .cond-bg { fill: #ffffff; opacity: 0.85; }
+          </style>
+        </defs>
+
+        <rect width="920" height="620" fill="#ffffff" />
+        <text x="24" y="34" class="title">실시간 애니메이션 상태 머신 (Live FSM)</text>
+
+        <!-- 그룹 영역 -->
+        <rect x="40" y="180" width="540" height="120" class="group-box" />
+        <text x="56" y="202" class="group-label">지상 기본 이동 (Blend Tree: Speed)</text>
+
+        <rect x="40" y="340" width="240" height="230" class="group-box" />
+        <text x="56" y="362" class="group-label">은신 / 자세 제어</text>
+
+        <rect x="340" y="340" width="240" height="230" class="group-box" />
+        <text x="356" y="362" class="group-label">공중 상태 (Airborne)</text>
+
+        <!-- 연결선 -->
+        <line x1="170" y1="245" x2="245" y2="245" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)" />
+        <text x="207" y="235" class="cond-text">Speed</text>
+
+        <line x1="375" y1="245" x2="450" y2="245" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)" />
+        <text x="412" y="235" class="cond-text">Speed</text>
+
+        <line x1="160" y1="300" x2="160" y2="385" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)" />
+        <rect x="112" y="332" width="96" height="16" class="cond-bg" />
+        <text x="160" y="344" class="cond-text">IsCrouching</text>
+
+        <line x1="160" y1="435" x2="160" y2="495" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)" />
+        <rect x="125" y="456" width="70" height="16" class="cond-bg" />
+        <text x="160" y="468" class="cond-text">IsHiding</text>
+
+        <line x1="400" y1="300" x2="400" y2="385" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+        <rect x="362" y="332" width="76" height="16" class="cond-bg" />
+        <text x="400" y="344" class="cond-text">Jump Trigger</text>
+
+        <path d="M 225 410 L 335 410" stroke="#475569" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow)" />
+        <text x="280" y="402" class="cond-text">Jump</text>
+
+        <line x1="400" y1="435" x2="400" y2="495" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+        <rect x="355" y="456" width="90" height="16" class="cond-bg" />
+        <text x="400" y="468" class="cond-text">VelocityY &lt; 0</text>
+
+        <path d="M 520 300 L 520 520 L 470 520" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+        <rect x="465" y="332" width="110" height="16" class="cond-bg" />
+        <text x="520" y="344" class="cond-text">!IsGrounded</text>
+
+        <path d="M 340 520 L 305 520 L 305 305" fill="none" stroke="#10b981" stroke-width="2" marker-end="url(#arrow)" />
+        <rect x="260" y="440" width="90" height="16" class="cond-bg" />
+        <text x="305" y="452" class="cond-text" fill="#059669">IsGrounded</text>
+
+        <line x1="205" y1="95" x2="365" y2="95" stroke="#ef4444" stroke-width="2.5" marker-end="url(#arrow-red)" />
+        <text x="285" y="85" class="cond-text" fill="#ef4444" font-weight="bold">Hit Trigger (최우선)</text>
+
+        <path d="M 435 120 L 435 175" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-red)" />
+        <text x="485" y="152" class="cond-text" fill="#ef4444">종료 후 복귀</text>
+
+        <path d="M 580 245 L 720 245" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)" />
+        <path d="M 580 460 L 785 460 L 785 275" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)" />
+        <text x="650" y="235" class="cond-text" fill="#d97706" font-weight="bold">Attack (맨손/칼)</text>
+        <text x="680" y="450" class="cond-text" fill="#d97706">공중 공격 (Attack)</text>
+
+        <path d="M 785 220 L 785 195 L 585 195" fill="none" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-amber)" />
+        <text x="685" y="187" class="cond-text" fill="#d97706">Exit Time (복귀)</text>
+
+        <!-- 상태 노드 -->
+        <g id="node-ANY" class="fsm-node">
+          <rect x="75" y="70" width="130" height="48" fill="#ccfbf1" stroke="#0d9488" class="node" />
+          <text x="140" y="94" class="node-text" fill="#115e59">Any State</text>
+        </g>
+
+        <g id="node-HIT" class="fsm-node">
+          <rect x="370" y="70" width="130" height="48" fill="#fee2e2" stroke="#ef4444" class="node" />
+          <text x="435" y="94" class="node-text" fill="#991b1b">피격 (Hit)</text>
+        </g>
+
+        <g id="node-IDLE" class="fsm-node active">
+          <rect x="55" y="220" width="110" height="48" fill="#dbeafe" stroke="#2563eb" class="node" />
+          <text x="110" y="244" class="node-text" fill="#1e40af">대기 (Idle)</text>
+        </g>
+
+        <g id="node-WALK" class="fsm-node">
+          <rect x="255" y="220" width="115" height="48" fill="#dbeafe" stroke="#2563eb" class="node" />
+          <text x="312" y="244" class="node-text" fill="#1e40af">걷기 (Walk)</text>
+        </g>
+
+        <g id="node-RUN" class="fsm-node">
+          <rect x="455" y="220" width="110" height="48" fill="#dbeafe" stroke="#2563eb" class="node" />
+          <text x="510" y="244" class="node-text" fill="#1e40af">달리기 (Run)</text>
+        </g>
+
+        <g id="node-CROUCH" class="fsm-node">
+          <rect x="95" y="385" width="130" height="48" fill="#e0e7ff" stroke="#4f46e5" class="node" />
+          <text x="160" y="409" class="node-text" fill="#3730a3">웅크리기 (Crouch)</text>
+        </g>
+
+        <g id="node-HIDE" class="fsm-node">
+          <rect x="95" y="495" width="130" height="48" fill="#e0e7ff" stroke="#4f46e5" class="node" />
+          <text x="160" y="519" class="node-text" fill="#3730a3">숨기 (Hide)</text>
+        </g>
+
+        <g id="node-JUMP" class="fsm-node">
+          <rect x="340" y="385" width="125" height="48" fill="#d1fae5" stroke="#059669" class="node" />
+          <text x="402" y="409" class="node-text" fill="#065f46">점프 (Jump)</text>
+        </g>
+
+        <g id="node-FALL" class="fsm-node">
+          <rect x="340" y="495" width="125" height="48" fill="#d1fae5" stroke="#059669" class="node" />
+          <text x="402" y="519" class="node-text" fill="#065f46">낙하 (Fall)</text>
+        </g>
+
+        <g id="node-ATTACK" class="fsm-node">
+          <rect x="725" y="220" width="125" height="52" fill="#fef3c7" stroke="#d97706" class="node" />
+          <text x="787" y="246" class="node-text" fill="#92400e">공격 (Attack)</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// UI 요소
+const stateBadge = document.getElementById('stateBadge');
+const weaponBadge = document.getElementById('weaponBadge');
+const paramSpeed = document.getElementById('paramSpeed');
+const paramGrounded = document.getElementById('paramGrounded');
+const paramVelY = document.getElementById('paramVelY');
+const paramCrouch = document.getElementById('paramCrouch');
+const paramHide = document.getElementById('paramHide');
+const paramWeapon = document.getElementById('paramWeapon');
+
+const STATE_INFO = {
+  IDLE:   { label: 'IDLE (대기)', color: '#2563eb' },
+  WALK:   { label: 'WALK (걷기)', color: '#2563eb' },
+  RUN:    { label: 'RUN (달리기)', color: '#1d4ed8' },
+  CROUCH: { label: 'CROUCH (웅크리기)', color: '#4f46e5' },
+  HIDE:   { label: 'HIDE (숨기)', color: '#4338ca' },
+  JUMP:   { label: 'JUMP (점프)', color: '#059669' },
+  FALL:   { label: 'FALL (낙하)', color: '#047857' },
+  ATTACK: { label: 'ATTACK (공격)', color: '#d97706' },
+  HIT:    { label: 'HIT (피격)', color: '#dc2626' }
+};
+
+// 입력 상태
+const keys = {};
+let jumpPressed = false;
+let attackPressed = false;
+
+window.addEventListener('keydown', (e) => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    e.preventDefault();
+  }
+  if (!keys[e.code]) {
+    if (e.code === 'Space') jumpPressed = true;
+    if (e.code === 'KeyZ') attackPressed = true;
+    if (e.code === 'Digit1') switchWeapon('UNARMED');
+    if (e.code === 'Digit2') switchWeapon('SWORD');
+    if (e.code === 'KeyR') resetEntities();
+  }
+  keys[e.code] = true;
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+
+function switchWeapon(w) {
+  if (player.weapon === w) return;
+  player.weapon = w;
+  if (w === 'UNARMED') {
+    weaponBadge.textContent = '👊 맨손 (1)';
+    weaponBadge.className = 'weapon-badge';
+    paramWeapon.textContent = 'UNARMED';
+    spawnFloatingText(player.x + player.w/2, player.y - 18, '맨손 전환', '#94a3b8');
+  } else {
+    weaponBadge.textContent = '⚔️ 칼 장착 (2)';
+    weaponBadge.className = 'weapon-badge sword';
+    paramWeapon.textContent = 'SWORD';
+    spawnFloatingText(player.x + player.w/2, player.y - 18, '칼 장착!', '#38bdf8');
+  }
+}
+
+// 물리 및 게임 상수
+const GRAVITY = 0.65;
+const GROUND_Y = 430;
+
+// 플랫폼 & 은신 수풀
+const platforms = [
+  { x: 0, y: GROUND_Y, w: 840, h: 70 },
+  { x: 180, y: 335, w: 140, h: 16 },
+  { x: 470, y: 280, w: 150, h: 16 }
+];
+
+const bushes = [
+  { x: 110, y: GROUND_Y - 46, w: 72, h: 46 },
+  { x: 660, y: GROUND_Y - 46, w: 72, h: 46 }
+];
+
+// 플레이어 객체
+const player = {
+  x: 60, y: GROUND_Y - 56,
+  w: 32, h: 56,
+  vx: 0, vy: 0,
+  facing: 1,
+  weapon: 'UNARMED', // 'UNARMED' | 'SWORD'
+  state: 'IDLE',
+  isGrounded: true,
+  isCrouching: false,
+  isHiding: false,
+  stateTimer: 0,
+  invulnTimer: 0,
+  animTime: 0,
+  hitRegistered: false
+};
+
+// 대상(적/NPC/표적) 리스트
+let entities = [];
+
+function resetEntities() {
+  entities = [
+    // 1. 표적 (연습용 허수아비: 움직이지 않고 반격하지 않음, 체력 무한/리액션)
+    {
+      id: 'target',
+      type: 'TARGET',
+      name: '표적 (연습)',
+      x: 235, y: 335 - 52,
+      w: 28, h: 52,
+      vx: 0,
+      hp: 999, maxHp: 999,
+      hitTimer: 0,
+      wobble: 0,
+      facing: -1,
+      minX: 235, maxX: 235
+    },
+    // 2. 시민 (비선공 중립 NPC: 천천히 산책, 공격받으면 놀라서 도망)
+    {
+      id: 'citizen',
+      type: 'CITIZEN',
+      name: '시민 (중립)',
+      x: 420, y: GROUND_Y - 52,
+      w: 30, h: 52,
+      vx: 0.9,
+      hp: 30, maxHp: 30,
+      hitTimer: 0,
+      panicTimer: 0,
+      facing: 1,
+      minX: 340, maxX: 540
+    },
+    // 3. 불량배 (적대적 몬스터: 순찰 중 플레이어 발견 시 추격 및 충돌 피해, 숨으면 못 봄)
+    {
+      id: 'thug',
+      type: 'THUG',
+      name: '불량배 (적대)',
+      x: 640, y: GROUND_Y - 56,
+      w: 34, h: 56,
+      vx: -1.6,
+      hp: 60, maxHp: 60,
+      hitTimer: 0,
+      alert: false,
+      facing: -1,
+      minX: 550, maxX: 790
+    }
+  ];
+}
+resetEntities();
+
+// 데미지/상태 플로팅 텍스트 & 베기 이펙트
+let floatingTexts = [];
+let slashEffects = [];
+
+function spawnFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life: 45 });
+}
+
+function setState(newState) {
+  if (player.state === newState) return;
+  player.state = newState;
+  player.animTime = 0;
+
+  if (newState === 'CROUCH' || newState === 'HIDE') {
+    if (player.h !== 34) {
+      player.y += (56 - 34);
+      player.h = 34;
+    }
+  } else {
+    if (player.h !== 56) {
+      player.y -= (56 - 34);
+      player.h = 56;
+    }
+  }
+
+  document.querySelectorAll('.fsm-node').forEach(el => el.classList.remove('active'));
+  const targetNode = document.getElementById('node-' + newState);
+  if (targetNode) targetNode.classList.add('active');
+
+  const info = STATE_INFO[newState];
+  stateBadge.textContent = info.label;
+  stateBadge.style.backgroundColor = info.color;
+}
+
+function triggerHit(knockbackDir) {
+  if (player.invulnTimer > 0) return;
+  setState('HIT');
+  player.stateTimer = 22;
+  player.invulnTimer = 60;
+  player.isCrouching = false;
+  player.isHiding = false;
+  player.vy = -6.5;
+  player.vx = knockbackDir * 5.0;
+  player.isGrounded = false;
+  spawnFloatingText(player.x + player.w/2, player.y - 10, '피격! (-HP)', '#ef4444');
+}
+
+function triggerAttack() {
+  setState('ATTACK');
+  player.hitRegistered = false;
+  if (player.weapon === 'SWORD') {
+    player.stateTimer = 18; // 칼 공격 모션
+    slashEffects.push({
+      x: player.facing === 1 ? player.x + player.w : player.x - 54,
+      y: player.y + 4,
+      w: 54,
+      h: 46,
+      facing: player.facing,
+      life: 10
+    });
+  } else {
+    player.stateTimer = 14; // 맨손 펀치 모션
+  }
+}
+
+function checkBushOverlap() {
+  return bushes.some(b =>
+    player.x + player.w > b.x + 8 &&
+    player.x < b.x + b.w - 8 &&
+    player.y + player.h >= b.y &&
+    player.y <= b.y + b.h
+  );
+}
+
+function update() {
+  player.animTime++;
+  if (player.invulnTimer > 0) player.invulnTimer--;
+
+  const moveLeft = keys['ArrowLeft'];
+  const moveRight = keys['ArrowRight'];
+  const moveDir = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+  const isRunning = keys['ShiftLeft'] || keys['ShiftRight'];
+  const holdDown = keys['ArrowDown'];
+
+  // 1. 공격 상태 처리 및 타격 판정
+  if (player.state === 'ATTACK') {
+    player.stateTimer--;
+    if (player.isGrounded) player.vx *= 0.8;
+
+    // 공격 판정 박스 (무기별 사거리/데미지 차등)
+    const reach = player.weapon === 'SWORD' ? 54 : 26;
+    const damage = player.weapon === 'SWORD' ? 25 : 8;
+    const atkBox = {
+      x: player.facing === 1 ? player.x + player.w : player.x - reach,
+      y: player.y + 6,
+      w: reach,
+      h: player.h - 10
+    };
+
+    if (!player.hitRegistered && player.stateTimer <= 12) {
+      entities.forEach(ent => {
+        if (ent.hp <= 0) return;
+        if (
+          atkBox.x < ent.x + ent.w &&
+          atkBox.x + atkBox.w > ent.x &&
+          atkBox.y < ent.y + ent.h &&
+          atkBox.y + atkBox.h > ent.y
+        ) {
+          player.hitRegistered = true;
+          ent.hitTimer = 14;
+
+          if (ent.type === 'TARGET') {
+            ent.wobble = player.facing * 0.45;
+            const msg = player.weapon === 'SWORD' ? `베기! -${damage}` : `타격! -${damage}`;
+            spawnFloatingText(ent.x + ent.w/2, ent.y - 12, msg, '#f59e0b');
+          } else if (ent.type === 'CITIZEN') {
+            ent.hp = Math.max(0, ent.hp - damage);
+            ent.panicTimer = 140;
+            ent.facing = player.facing; // 공격받은 방향으로 도주
+            spawnFloatingText(ent.x + ent.w/2, ent.y - 12, `시민 피해! -${damage}`, '#38bdf8');
+          } else if (ent.type === 'THUG') {
+            ent.hp = Math.max(0, ent.hp - damage);
+            ent.x += player.facing * (player.weapon === 'SWORD' ? 14 : 6);
+            const msg = player.weapon === 'SWORD' ? `치명타! -${damage}` : `펀치! -${damage}`;
+            spawnFloatingText(ent.x + ent.w/2, ent.y - 12, msg, '#f43f5e');
+          }
+        }
+      });
+    }
+
+    if (player.stateTimer <= 0) {
+      if (!player.isGrounded) setState('FALL');
+      else setState('IDLE');
+    }
+  }
+  // 2. 피격 상태
+  else if (player.state === 'HIT') {
+    player.stateTimer--;
+    player.vx *= 0.92;
+    if (player.stateTimer <= 0) {
+      if (!player.isGrounded) setState('FALL');
+      else setState('IDLE');
+    }
+  }
+  // 3. 일반 이동 및 액션
+  else {
+    if (moveDir !== 0 && !player.isHiding) {
+      player.facing = moveDir;
+    }
+
+    if (player.isGrounded && holdDown && moveDir === 0) {
+      player.isCrouching = true;
+      player.vx = 0;
+      if (checkBushOverlap()) {
+        player.isHiding = true;
+        setState('HIDE');
+      } else {
+        player.isHiding = false;
+        setState('CROUCH');
+      }
+    } else {
+      player.isCrouching = false;
+      player.isHiding = false;
+
+      const targetSpeed = moveDir * (isRunning ? 5.2 : 2.7);
+      player.vx = targetSpeed;
+
+      if (jumpPressed && player.isGrounded) {
+        player.vy = -12.5;
+        player.isGrounded = false;
+        setState('JUMP');
+      }
+
+      if (attackPressed) {
+        triggerAttack();
+      }
+    }
+  }
+
+  jumpPressed = false;
+  attackPressed = false;
+
+  // 중력 및 위치 업데이트
+  player.vy += GRAVITY;
+  const prevBottom = player.y + player.h;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > canvas.width) player.x = canvas.width - player.w;
+
+  // 플랫폼 충돌
+  player.isGrounded = false;
+  for (const p of platforms) {
+    if (
+      player.vy >= 0 &&
+      prevBottom <= p.y + 8 &&
+      player.y + player.h >= p.y &&
+      player.x + player.w > p.x &&
+      player.x < p.x + p.w
+    ) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.isGrounded = true;
+      break;
+    }
+  }
+
+  // 상태 머신 전환 평가
+  if (player.state !== 'ATTACK' && player.state !== 'HIT') {
+    if (!player.isGrounded) {
+      if (player.vy < 0) setState('JUMP');
+      else setState('FALL');
+    } else {
+      if (player.isHiding) {
+        setState('HIDE');
+      } else if (player.isCrouching) {
+        setState('CROUCH');
+      } else {
+        const absSpeed = Math.abs(player.vx);
+        if (absSpeed === 0) setState('IDLE');
+        else if (absSpeed <= 3.0) setState('WALK');
+        else setState('RUN');
+      }
+    }
+  }
+
+  // 대상(표적, 시민, 불량배) 업데이트
+  entities.forEach(ent => {
+    if (ent.hp <= 0) return;
+    if (ent.hitTimer > 0) ent.hitTimer--;
+
+    // 1) 표적: 흔들림 감쇠만 처리
+    if (ent.type === 'TARGET') {
+      ent.wobble *= 0.85;
+      if (Math.abs(ent.wobble) < 0.01) ent.wobble = 0;
+    }
+
+    // 2) 시민: 평소엔 느리게 산책, 피격 시 패닉 도주 (선공 안 함)
+    else if (ent.type === 'CITIZEN') {
+      if (ent.panicTimer > 0) {
+        ent.panicTimer--;
+        ent.x += ent.facing * 3.4;
+        if (ent.x <= 20) { ent.x = 20; ent.facing = 1; }
+        if (ent.x + ent.w >= canvas.width - 20) { ent.x = canvas.width - 20 - ent.w; ent.facing = -1; }
+      } else {
+        ent.x += ent.vx;
+        if (ent.x <= ent.minX) { ent.x = ent.minX; ent.vx = Math.abs(ent.vx); }
+        if (ent.x + ent.w >= ent.maxX) { ent.x = ent.maxX - ent.w; ent.vx = -Math.abs(ent.vx); }
+        ent.facing = ent.vx >= 0 ? 1 : -1;
+      }
+    }
+
+    // 3) 불량배: 시야 내 플레이어(비은신) 발견 시 추격 및 충돌 데미지
+    else if (ent.type === 'THUG') {
+      const dist = (player.x + player.w/2) - (ent.x + ent.w/2);
+      const sameFloor = Math.abs((player.y + player.h) - (ent.y + ent.h)) < 40;
+      const canSee = !player.isHiding && sameFloor && Math.abs(dist) < 190;
+
+      if (canSee) {
+        ent.alert = true;
+        ent.facing = dist >= 0 ? 1 : -1;
+        ent.x += ent.facing * 2.5;
+      } else {
+        ent.alert = false;
+        ent.x += ent.vx;
+        if (ent.x <= ent.minX) { ent.x = ent.minX; ent.vx = Math.abs(ent.vx); }
+        if (ent.x + ent.w >= ent.maxX) { ent.x = ent.maxX - ent.w; ent.vx = -Math.abs(ent.vx); }
+        ent.facing = ent.vx >= 0 ? 1 : -1;
+      }
+
+      // 플레이어와 충돌 시 피격 발생 (은신 중이 아닐 때)
+      if (
+        !player.isHiding &&
+        player.state !== 'ATTACK' &&
+        player.x < ent.x + ent.w &&
+        player.x + player.w > ent.x &&
+        player.y < ent.y + ent.h &&
+        player.y + player.h > ent.y
+      ) {
+        const kbDir = player.x < ent.x ? -1 : 1;
+        triggerHit(kbDir);
+      }
+    }
+  });
+
+  // 이펙트 및 플로팅 텍스트 수명 관리
+  floatingTexts.forEach(ft => { ft.y -= 0.9; ft.life--; });
+  floatingTexts = floatingTexts.filter(ft => ft.life > 0);
+
+  slashEffects.forEach(se => se.life--);
+  slashEffects = slashEffects.filter(se => se.life > 0);
+
+  // UI 파라미터 업데이트
+  const normalizedSpeed = Math.min(1, Math.abs(player.vx) / 5.2);
+  paramSpeed.textContent = normalizedSpeed.toFixed(2);
+  
+  paramGrounded.textContent = player.isGrounded ? 'TRUE' : 'FALSE';
+  paramGrounded.className = 'param-val ' + (player.isGrounded ? 'true' : 'false');
+
+  paramVelY.textContent = (-player.vy).toFixed(1);
+
+  paramCrouch.textContent = player.isCrouching ? 'TRUE' : 'FALSE';
+  paramCrouch.className = 'param-val ' + (player.isCrouching ? 'true' : 'false');
+
+  paramHide.textContent = player.isHiding ? 'TRUE' : 'FALSE';
+  paramHide.className = 'param-val ' + (player.isHiding ? 'true' : 'false');
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 배경 그리드
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < canvas.width; gx += 40) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+  }
+  for (let gy = 0; gy < canvas.height; gy += 40) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+  }
+
+  // 구역 안내 표지판 (배경)
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#334155';
+  ctx.fillText('[ 훈련 구역 ]', 250, 260);
+  ctx.fillText('[ 거리 구역 ]', 440, 220);
+  ctx.fillText('[ 위험 구역 ]', 690, 220);
+
+  // 플랫폼
+  for (const p of platforms) {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(p.x, p.y, p.w, 4);
+  }
+
+  // 은신 수풀
+  for (const b of bushes) {
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, 14);
+    ctx.fill();
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#6ee7b7';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('은신 수풀 (↓)', b.x + b.w / 2, b.y - 6);
+  }
+
+  // 대상 렌더링 (표적, 시민, 불량배)
+  entities.forEach(ent => {
+    if (ent.hp <= 0) {
+      // 쓰러진 상태 표시
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(ent.x, ent.y + ent.h - 12, ent.w + 10, 12);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${ent.name} 제압됨 (R키 리셋)`, ent.x + ent.w/2, ent.y + ent.h - 18);
+      return;
+    }
+
+    ctx.save();
+    const isHitFlash = ent.hitTimer > 0 && Math.floor(ent.hitTimer / 2) % 2 === 0;
+
+    // 1) 표적 (허수아비 스타일)
+    if (ent.type === 'TARGET') {
+      const pivotX = ent.x + ent.w / 2;
+      const pivotY = ent.y + ent.h;
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(ent.wobble);
+
+      // 기둥
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(-4, -ent.h, 8, ent.h);
+      // 가로대
+      ctx.fillRect(-16, -ent.h + 18, 32, 6);
+      // 몸통 짚단
+      ctx.fillStyle = isHitFlash ? '#ffffff' : '#d97706';
+      ctx.beginPath();
+      ctx.roundRect(-12, -ent.h + 12, 24, 26, 4);
+      ctx.fill();
+      // 과녁 머리
+      ctx.fillStyle = isHitFlash ? '#ffffff' : '#fef3c7';
+      ctx.beginPath();
+      ctx.arc(0, -ent.h + 4, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -ent.h + 4, 5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(ent.name, ent.x + ent.w/2, ent.y - 12);
+    }
+
+    // 2) 시민 (평범한 복장, 비선공)
+    else if (ent.type === 'CITIZEN') {
+      ctx.fillStyle = isHitFlash ? '#ffffff' : '#0ea5e9';
+      ctx.beginPath();
+      ctx.roundRect(ent.x, ent.y + 14, ent.w, ent.h - 14, 5);
+      ctx.fill();
+
+      // 머리
+      ctx.fillStyle = isHitFlash ? '#ffffff' : '#bae6fd';
+      ctx.beginPath();
+      ctx.arc(ent.x + ent.w/2, ent.y + 8, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 눈
+      ctx.fillStyle = '#0f172a';
+      const eyeX = ent.facing === 1 ? ent.x + ent.w - 8 : ent.x + 5;
+      ctx.fillRect(eyeX, ent.y + 6, 3, 3);
+
+      // 이름 & 상태
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      const statusTxt = ent.panicTimer > 0 ? '😱 도망중!' : ent.name;
+      ctx.fillText(statusTxt, ent.x + ent.w/2, ent.y - 14);
+
+      // 체력바
+      drawHpBar(ent.x, ent.y - 8, ent.w, ent.hp, ent.maxHp, '#38bdf8');
+    }
+
+    // 3) 불량배 (적대적 외형, 붉은 시야 범위)
+    else if (ent.type === 'THUG') {
+      // 시야 범위 표시
+      ctx.fillStyle = ent.alert ? 'rgba(239, 68, 68, 0.22)' : 'rgba(239, 68, 68, 0.08)';
+      const sightW = 160;
+      const sightX = ent.facing === 1 ? ent.x + ent.w : ent.x - sightW;
+      ctx.fillRect(sightX, ent.y + 10, sightW, ent.h - 10);
+
+      // 몸통 (어두운 붉은색 자켓)
+      ctx.fillStyle = isHitFlash ? '#ffffff' : '#b91c1c';
+      ctx.beginPath();
+      ctx.roundRect(ent.x, ent.y + 14, ent.w, ent.h - 14, 5);
+      ctx.fill();
+
+      // 머리 & 모히칸/두건 포인트
+      ctx.fillStyle = isHitFlash ? '#ffffff' : '#fca5a5';
+      ctx.beginPath();
+      ctx.arc(ent.x + ent.w/2, ent.y + 8, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(ent.x + 6, ent.y + 1, ent.w - 12, 4);
+
+      // 험악한 눈
+      ctx.fillStyle = '#0f172a';
+      const eyeX = ent.facing === 1 ? ent.x + ent.w - 9 : ent.x + 6;
+      ctx.fillRect(eyeX, ent.y + 7, 4, 3);
+
+      // 이름 & 경계 표시
+      ctx.fillStyle = '#f87171';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      const label = ent.alert ? '❗ 불량배 (추격중)' : ent.name;
+      ctx.fillText(label, ent.x + ent.w/2, ent.y - 14);
+
+      // 체력바
+      drawHpBar(ent.x, ent.y - 8, ent.w, ent.hp, ent.maxHp, '#ef4444');
+    }
+    ctx.restore();
+  });
+
+  // 플레이어 렌더링
+  ctx.save();
+  if (player.isHiding) ctx.globalAlpha = 0.35;
+  if (player.invulnTimer > 0 && Math.floor(player.invulnTimer / 3) % 2 === 0) {
+    ctx.globalAlpha = 0.4;
+  }
+
+  const stateColor = STATE_INFO[player.state].color;
+  ctx.fillStyle = stateColor;
+  ctx.beginPath();
+  ctx.roundRect(player.x, player.y, player.w, player.h, 6);
+  ctx.fill();
+
+  // 시선 눈
+  ctx.fillStyle = '#ffffff';
+  const eyeX = player.facing === 1 ? player.x + player.w - 10 : player.x + 5;
+  ctx.fillRect(eyeX, player.y + 10, 5, 5);
+
+  // 장착 무기 렌더링 (1: 맨손 / 2: 칼)
+  if (player.weapon === 'UNARMED') {
+    // 맨손 (주먹 표현)
+    ctx.fillStyle = '#fde68a';
+    const fistY = player.y + player.h * 0.55;
+    if (player.state === 'ATTACK') {
+      // 펀치 뻗기
+      const punchX = player.facing === 1 ? player.x + player.w + 14 : player.x - 22;
+      ctx.beginPath();
+      ctx.arc(punchX + 4, fistY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      // 펀치 잔상
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.5)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(player.facing === 1 ? player.x + player.w : player.x, fistY);
+      ctx.lineTo(punchX + 4, fistY);
+      ctx.stroke();
+    } else {
+      const idleFistX = player.facing === 1 ? player.x + player.w - 2 : player.x + 2;
+      ctx.beginPath();
+      ctx.arc(idleFistX, fistY, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (player.weapon === 'SWORD') {
+    // 칼 장착 (손잡이 + 날)
+    ctx.save();
+    const handX = player.facing === 1 ? player.x + player.w - 2 : player.x + 2;
+    const handY = player.y + player.h * 0.55;
+    ctx.translate(handX, handY);
+
+    if (player.state === 'ATTACK') {
+      // 전방으로 크게 휘두르는 각도
+      const swingAngle = player.facing === 1 ? 0.15 : Math.PI - 0.15;
+      ctx.rotate(swingAngle);
+    } else {
+      // 평상시 비스듬히 들고 있는 자세
+      const holdAngle = player.facing === 1 ? -0.65 : Math.PI + 0.65;
+      ctx.rotate(holdAngle);
+    }
+
+    // 칼 손잡이 & 코등이
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-4, -2.5, 10, 5);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(5, -6, 3, 12);
+
+    // 칼날
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(8, -3.5);
+    ctx.lineTo(42, -2);
+    ctx.lineTo(48, 0);
+    ctx.lineTo(42, 2);
+    ctx.lineTo(8, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // 플레이어 머리 위 상태 텍스트
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(player.state, player.x + player.w / 2, player.y - 8);
+  ctx.restore();
+
+  // 칼 베기 궤적 이펙트
+  slashEffects.forEach(se => {
+    ctx.save();
+    ctx.strokeStyle = `rgba(56, 189, 248, ${se.life / 10})`;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    if (se.facing === 1) {
+      ctx.arc(se.x, se.y + se.h / 2, 44, -Math.PI * 0.35, Math.PI * 0.35);
+    } else {
+      ctx.arc(se.x + se.w, se.y + se.h / 2, 44, Math.PI * 0.65, Math.PI * 1.35);
+    }
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // 플로팅 텍스트 렌더링
+  floatingTexts.forEach(ft => {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ft.life / 20);
+    ctx.fillStyle = ft.color;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.restore();
+  });
+}
+
+function drawHpBar(x, y, w, hp, maxHp, color) {
+  const ratio = Math.max(0, hp / maxHp);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(x, y, w, 4);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w * ratio, 4);
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

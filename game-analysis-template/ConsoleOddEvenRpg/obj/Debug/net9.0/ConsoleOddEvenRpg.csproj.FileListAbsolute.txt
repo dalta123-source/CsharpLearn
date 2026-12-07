@@ -1,0 +1,15 @@
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.GeneratedMSBuildEditorConfig.editorconfig
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.AssemblyInfoInputs.cache
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.AssemblyInfo.cs
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.csproj.CoreCompileInputs.cache
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.sourcelink.json
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\bin\Debug\net9.0\ConsoleOddEvenRpg.exe
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\bin\Debug\net9.0\ConsoleOddEvenRpg.deps.json
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\bin\Debug\net9.0\ConsoleOddEvenRpg.runtimeconfig.json
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\bin\Debug\net9.0\ConsoleOddEvenRpg.dll
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\bin\Debug\net9.0\ConsoleOddEvenRpg.pdb
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.dll
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\refint\ConsoleOddEvenRpg.dll
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.pdb
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ConsoleOddEvenRpg.genruntimeconfig.cache
+C:\CSH\CsharpLearn\game-analysis-template\ConsoleOddEvenRpg\obj\Debug\net9.0\ref\ConsoleOddEvenRpg.dll

@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>플랫포머 애니메이션 비교 (Sprite / Tween / Spine)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #141824;
+    color: #f0f4f8;
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  .header {
+    text-align: center;
+    margin-bottom: 16px;
+  }
+  .header h1 {
+    font-size: 22px;
+    margin-bottom: 8px;
+    color: #fff;
+  }
+  .controls {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  button.mode-btn {
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 700;
+    border: 2px solid #2e374d;
+    border-radius: 8px;
+    background: #1e2536;
+    color: #9fb0cc;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  button.mode-btn:hover {
+    border-color: #4f8ef7;
+    color: #fff;
+  }
+  button.mode-btn.active {
+    background: #3b82f6;
+    border-color: #60a5fa;
+    color: #fff;
+    box-shadow: 0 0 12px rgba(59, 130, 246, 0.5);
+  }
+  .info-bar {
+    background: #1e2536;
+    border: 1px solid #2e374d;
+    border-radius: 8px;
+    padding: 10px 16px;
+    width: 800px;
+    max-width: 100%;
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+  }
+  .badge {
+    background: #2b354d;
+    color: #60a5fa;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+    margin-right: 8px;
+  }
+  canvas {
+    background: linear-gradient(180deg, #1b243b 0%, #2a3a5e 100%);
+    border: 2px solid #33415c;
+    border-radius: 12px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    max-width: 100%;
+    display: block;
+  }
+  .footer-hint {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #8b9bb4;
+  }
+  kbd {
+    background: #283248;
+    border: 1px solid #415070;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-family: monospace;
+    color: #e2e8f0;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>2D 플랫포머 애니메이션 기법 비교</h1>
+  <div class="controls">
+    <button class="mode-btn active" data-mode="sprite" onclick="setMode('sprite')">1. Sprite 방식 (프레임 시트)</button>
+    <button class="mode-btn" data-mode="tween" onclick="setMode('tween')">2. Tween 방식 (스쿼시 & 스트레치)</button>
+    <button class="mode-btn" data-mode="spine" onclick="setMode('spine')">3. Spine 방식 (2D 스켈레탈 본)</button>
+  </div>
+</div>
+
+<div class="info-bar">
+  <div><span class="badge" id="modeTitle">SPRITE 방식</span><span id="modeDesc">사전 제작된 픽셀 스프라이트 시트의 프레임을 순차 전환합니다.</span></div>
+  <div id="fpsCounter">60 FPS</div>
+</div>
+
+<canvas id="gameCanvas" width="800" height="450"></canvas>
+
+<div class="footer-hint">
+  조작법: 이동 <kbd>←</kbd> <kbd>→</kbd> 또는 <kbd>A</kbd> <kbd>D</kbd> | 점프 <kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>W</kbd> | 방식 전환 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let currentMode = 'sprite';
+const modeDescriptions = {
+  sprite: {
+    title: 'SPRITE 방식',
+    desc: '사전 생성된 오프스크린 스프라이트 시트(Idle, Run, Jump)의 프레임을 끊어서 재생합니다.'
+  },
+  tween: {
+    title: 'TWEEN 방식',
+    desc: '단일 이미지/도형에 이징(Easing)과 스쿼시 & 스트레치(Scale X/Y, 회전) 보간을 적용합니다.'
+  },
+  spine: {
+    title: 'SPINE 방식',
+    desc: '골반·몸통·머리·팔·다리의 계층형 본(Bone) 구조와 IK/회전 각도를 실시간 계산합니다.'
+  }
+};
+
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === mode);
+  });
+  document.getElementById('modeTitle').textContent = modeDescriptions[mode].title;
+  document.getElementById('modeDesc').textContent = modeDescriptions[mode].desc;
+}
+
+// ==========================================
+// 1. SPRITE SHEET GENERATOR (오프스크린 캔버스 생성)
+// ==========================================
+const spriteSheet = document.createElement('canvas');
+const FRAME_W = 48;
+const FRAME_H = 64;
+// 행(Row): 0 = Idle (4프레임), 1 = Run (6프레임), 2 = Jump/Fall (2프레임)
+spriteSheet.width = FRAME_W * 6;
+spriteSheet.height = FRAME_H * 3;
+const sCtx = spriteSheet.getContext('2d');
+sCtx.imageSmoothingEnabled = false;
+
+function buildSpriteSheet() {
+  const px = 3; // 도트 크기
+  function drawPixelRect(col, row, x, y, w, h, color) {
+    sCtx.fillStyle = color;
+    sCtx.fillRect(col * FRAME_W + x * px, row * FRAME_H + y * px, w * px, h * px);
+  }
+
+  // Idle 4 Frames (Row 0)
+  for (let f = 0; f < 4; f++) {
+    const bob = (f === 1 || f === 2) ? 1 : 0;
+    // 머리 & 헬멧
+    drawPixelRect(f, 0, 4, 2 + bob, 8, 7, '#ffedd5');
+    drawPixelRect(f, 0, 3, 1 + bob, 10, 3, '#ef4444');
+    drawPixelRect(f, 0, 10, 4 + bob, 2, 2, '#1e293b'); // 눈
+    // 몸통
+    drawPixelRect(f, 0, 4, 9 + bob, 8, 6, '#3b82f6');
+    // 팔
+    drawPixelRect(f, 0, 2, 9 + bob, 2, 5, '#fb923c');
+    drawPixelRect(f, 0, 12, 9 + bob, 2, 5, '#fb923c');
+    // 다리
+    drawPixelRect(f, 0, 4, 15, 3, 6, '#1e3a8a');
+    drawPixelRect(f, 0, 9, 15, 3, 6, '#1e3a8a');
+  }
+
+  // Run 6 Frames (Row 1)
+  const legFrames = [
+    [2, 14, 11, 16],
+    [4, 15, 9, 15],
+    [7, 16, 6, 14],
+    [11, 14, 2, 16],
+    [9, 15, 4, 15],
+    [6, 16, 7, 14]
+  ];
+  for (let f = 0; f < 6; f++) {
+    const bob = (f % 3 === 1) ? -1 : 0;
+    // 머리
+    drawPixelRect(f, 1, 5, 2 + bob, 8, 7, '#ffedd5');
+    drawPixelRect(f, 1, 4, 1 + bob, 10, 3, '#ef4444');
+    drawPixelRect(f, 1, 11, 4 + bob, 2, 2, '#1e293b');
+    // 몸통 (약간 앞으로 기울임)
+    drawPixelRect(f, 1, 5, 9 + bob, 8, 6, '#3b82f6');
+    // 팔 스윙
+    const armOffset = Math.round(Math.sin(f / 6 * Math.PI * 2) * 3);
+    drawPixelRect(f, 1, 7 - armOffset, 9 + bob, 3, 5, '#fb923c');
+    // 다리 달리기
+    const [l1x, l1y, l2x, l2y] = legFrames[f];
+    drawPixelRect(f, 1, l1x, l1y, 3, 21 - l1y, '#1e3a8a');
+    drawPixelRect(f, 1, l2x, l2y, 3, 21 - l2y, '#172554');
+  }
+
+  // Jump (Col 0) & Fall (Col 1) (Row 2)
+  // Jump
+  drawPixelRect(0, 2, 4, 1, 8, 7, '#ffedd5');
+  drawPixelRect(0, 2, 3, 0, 10, 3, '#ef4444');
+  drawPixelRect(0, 2, 10, 3, 2, 2, '#1e293b');
+  drawPixelRect(0, 2, 4, 8, 8, 6, '#3b82f6');
+  drawPixelRect(0, 2, 2, 5, 2, 6, '#fb923c'); // 만세 팔
+  drawPixelRect(0, 2, 12, 5, 2, 6, '#fb923c');
+  drawPixelRect(0, 2, 3, 14, 4, 5, '#1e3a8a');
+  drawPixelRect(0, 2, 9, 15, 4, 5, '#1e3a8a');
+
+  // Fall
+  drawPixelRect(1, 2, 4, 3, 8, 7, '#ffedd5');
+  drawPixelRect(1, 2, 3, 2, 10, 3, '#ef4444');
+  drawPixelRect(1, 2, 10, 5, 2, 2, '#1e293b');
+  drawPixelRect(1, 2, 4, 10, 8, 6, '#3b82f6');
+  drawPixelRect(1, 2, 1, 9, 3, 4, '#fb923c');
+  drawPixelRect(1, 2, 12, 9, 3, 4, '#fb923c');
+  drawPixelRect(1, 2, 4, 16, 3, 5, '#1e3a8a');
+  drawPixelRect(1, 2, 9, 15, 3, 5, '#1e3a8a');
+}
+buildSpriteSheet();
+
+// ==========================================
+// GAME STATE & PHYSICS
+// ==========================================
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Digit1') setMode('sprite');
+  if (e.code === 'Digit2') setMode('tween');
+  if (e.code === 'Digit3') setMode('spine');
+});
+window.addEventListener('keyup', e => {
+  keys[e.code] = false;
+});
+
+const platforms = [
+  { x: 0, y: 390, w: 800, h: 60 },
+  { x: 110, y: 300, w: 170, h: 18 },
+  { x: 350, y: 230, w: 180, h: 18 },
+  { x: 580, y: 310, w: 160, h: 18 },
+  { x: 560, y: 150, w: 150, h: 18 }
+];
+
+const coins = [
+  { x: 195, y: 265, r: 9, collected: false },
+  { x: 440, y: 195, r: 9, collected: false },
+  { x: 660, y: 275, r: 9, collected: false },
+  { x: 635, y: 115, r: 9, collected: false }
+];
+
+const player = {
+  x: 150,
+  y: 300,
+  w: 36,
+  h: 56,
+  vx: 0,
+  vy: 0,
+  speed: 5.2,
+  jumpPower: -13.2,
+  gravity: 0.62,
+  grounded: false,
+  wasGrounded: false,
+  facing: 1, // 1: 오른쪽, -1: 왼쪽
+  animTime: 0,
+  // Tween 전용 상태
+  tween: {
+    scaleX: 1,
+    scaleY: 1,
+    tilt: 0,
+    bobY: 0
+  }
+};
+
+function updatePlayer(dt) {
+  player.wasGrounded = player.grounded;
+
+  // 좌우 이동
+  let moveDir = 0;
+  if (keys['ArrowLeft'] || keys['KeyA']) moveDir -= 1;
+  if (keys['ArrowRight'] || keys['KeyD']) moveDir += 1;
+
+  if (moveDir !== 0) {
+    player.vx = moveDir * player.speed;
+    player.facing = moveDir;
+  } else {
+    player.vx *= 0.78;
+    if (Math.abs(player.vx) < 0.1) player.vx = 0;
+  }
+
+  // 점프
+  if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && player.grounded) {
+    player.vy = player.jumpPower;
+    player.grounded = false;
+    // 점프 순간 Tween 스트레치 트리거
+    player.tween.scaleX = 0.72;
+    player.tween.scaleY = 1.32;
+  }
+
+  // 중력 및 위치 갱신
+  player.vy += player.gravity;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // 화면 좌우 경계
+  if (player.x < 10) player.x = 10;
+  if (player.x + player.w > canvas.width - 10) player.x = canvas.width - 10 - player.w;
+
+  // 플랫폼 충돌 체크 (위에서 아래로 착지)
+  player.grounded = false;
+  for (const p of platforms) {
+    if (
+      player.vy >= 0 &&
+      player.x + player.w > p.x &&
+      player.x < p.x + p.w &&
+      player.y + player.h >= p.y &&
+      player.y + player.h - player.vy <= p.y + 12
+    ) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    }
+  }
+
+  // 착지 순간 Tween 스쿼시 트리거
+  if (!player.wasGrounded && player.grounded) {
+    player.tween.scaleX = 1.35;
+    player.tween.scaleY = 0.68;
+  }
+
+  // Tween 스프링 보간 업데이트
+  const t = player.tween;
+  if (player.grounded && Math.abs(player.vx) > 0.5) {
+    const runCycle = Math.sin(player.animTime * 18);
+    const targetScaleY = 1 + Math.abs(runCycle) * 0.12;
+    const targetScaleX = 1 - Math.abs(runCycle) * 0.08;
+    t.scaleX += (targetScaleX - t.scaleX) * 0.25;
+    t.scaleY += (targetScaleY - t.scaleY) * 0.25;
+    t.tilt += (player.facing * 0.14 - t.tilt) * 0.2;
+    t.bobY = -Math.abs(runCycle) * 5;
+  } else if (player.grounded) {
+    const breath = Math.sin(player.animTime * 4) * 0.04;
+    t.scaleX += ((1 - breath) - t.scaleX) * 0.18;
+    t.scaleY += ((1 + breath) - t.scaleY) * 0.18;
+    t.tilt += (0 - t.tilt) * 0.2;
+    t.bobY += (0 - t.bobY) * 0.2;
+  } else {
+    // 공중 상태
+    const airStretch = Math.min(Math.abs(player.vy) * 0.015, 0.2);
+    t.scaleX += ((1 - airStretch * 0.6) - t.scaleX) * 0.15;
+    t.scaleY += ((1 + airStretch) - t.scaleY) * 0.15;
+    t.tilt += (player.vx * 0.03 - t.tilt) * 0.15;
+    t.bobY = 0;
+  }
+
+  // 코인 수집
+  for (const c of coins) {
+    if (!c.collected) {
+      const dx = (player.x + player.w / 2) - c.x;
+      const dy = (player.y + player.h / 2) - c.y;
+      if (Math.hypot(dx, dy) < c.r + 22) {
+        c.collected = true;
+        setTimeout(() => { c.collected = false; }, 2500);
+      }
+    }
+  }
+
+  player.animTime += dt;
+}
+
+// ==========================================
+// RENDERERS (3가지 방식)
+// ==========================================
+
+// 1. Sprite 렌더러
+function drawPlayerSprite() {
+  let row = 0;
+  let col = 0;
+
+  if (!player.grounded) {
+    row = 2;
+    col = player.vy < 0 ? 0 : 1;
+  } else if (Math.abs(player.vx) > 0.5) {
+    row = 1;
+    col = Math.floor(player.animTime * 12) % 6;
+  } else {
+    row = 0;
+    col = Math.floor(player.animTime * 4) % 4;
+  }
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const cx = player.x + player.w / 2;
+  const bottomY = player.y + player.h;
+  ctx.translate(cx, bottomY);
+  ctx.scale(player.facing, 1);
+
+  ctx.drawImage(
+    spriteSheet,
+    col * FRAME_W, row * FRAME_H, FRAME_W, FRAME_H,
+    -FRAME_W / 2, -FRAME_H + 2, FRAME_W, FRAME_H
+  );
+  ctx.restore();
+}
+
+// 2. Tween 렌더러 (단일 리지드 바디 + Easing 변형)
+function drawPlayerTween() {
+  const t = player.tween;
+  const cx = player.x + player.w / 2;
+  const bottomY = player.y + player.h + t.bobY;
+
+  ctx.save();
+  // 발바닥 기준점(Pivot)으로 이동해 스쿼시/스트레치 적용
+  ctx.translate(cx, bottomY);
+  ctx.rotate(t.tilt);
+  ctx.scale(t.scaleX * player.facing, t.scaleY);
+
+  // 통짜 슬라임/캡슐 캐릭터 몸체
+  const bodyW = 36;
+  const bodyH = 52;
+  const grad = ctx.createLinearGradient(0, -bodyH, 0, 0);
+  grad.addColorStop(0, '#38bdf8');
+  grad.addColorStop(1, '#0284c7');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(-bodyW / 2, -bodyH, bodyW, bodyH, [18, 18, 8, 8]);
+  ctx.fill();
+
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#bae6fd';
+  ctx.stroke();
+
+  // 고글/눈
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.roundRect(-2, -38, 17, 10, 5);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(10, -33, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 머리 위 안테나
+  ctx.strokeStyle = '#bae6fd';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, -bodyH);
+  ctx.lineTo(-4, -bodyH - 9);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f43f5e';
+  ctx.beginPath();
+  ctx.arc(-4, -bodyH - 11, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// 3. Spine 렌더러 (2D 계층형 본 & 관절 애니메이션)
+function drawBoneSegment(length, widthTop, widthBottom, color, borderColor) {
+  ctx.fillStyle = color;
+  ctx.strokeStyle = borderColor || '#1e293b';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-widthTop / 2, 0);
+  ctx.lineTo(widthTop / 2, 0);
+  ctx.lineTo(widthBottom / 2, length);
+  ctx.lineTo(-widthBottom / 2, length);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 관절 조인트 원 표시
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPlayerSpine() {
+  const cx = player.x + player.w / 2;
+  const bottomY = player.y + player.h;
+  const speedRatio = Math.min(Math.abs(player.vx) / player.speed, 1);
+  const t = player.animTime;
+
+  // 각 관절 각도(라디안) 실시간 계산
+  let hipY = -24;
+  let torsoAngle = 0;
+  let headAngle = 0;
+  let lThigh = 0, lShin = 0;
+  let rThigh = 0, rShin = 0;
+  let lUpperArm = 0, lForeArm = 0;
+  let rUpperArm = 0, rForeArm = 0;
+
+  if (!player.grounded) {
+    // 공중 포즈
+    const jumpFactor = Math.max(-1, Math.min(1, player.vy / 12));
+    hipY = -25;
+    torsoAngle = 0.15;
+    headAngle = -0.15 + jumpFactor * 0.15;
+    lThigh = -0.65; lShin = 0.95;
+    rThigh = 0.35;  rShin = 0.55;
+    lUpperArm = -2.1 + jumpFactor * 0.4; lForeArm = -0.5;
+    rUpperArm = 1.6 - jumpFactor * 0.4;  rForeArm = -0.7;
+  } else if (speedRatio > 0.08) {
+    // 달리기 사이클 (위상차 적용)
+    const phase = t * 14;
+    hipY = -23 + Math.abs(Math.sin(phase)) * -3.5;
+    torsoAngle = 0.22 + Math.sin(phase * 2) * 0.05;
+    headAngle = -0.18 + Math.cos(phase * 2) * 0.04;
+
+    lThigh = Math.sin(phase) * 0.85 * speedRatio;
+    lShin = Math.max(0, Math.cos(phase) * 1.1) * speedRatio;
+
+    rThigh = Math.sin(phase + Math.PI) * 0.85 * speedRatio;
+    rShin = Math.max(0, Math.cos(phase + Math.PI) * 1.1) * speedRatio;
+
+    lUpperArm = Math.sin(phase + Math.PI) * 0.85 * speedRatio;
+    lForeArm = -0.65 - Math.max(0, -Math.sin(phase + Math.PI)) * 0.4;
+
+    rUpperArm = Math.sin(phase) * 0.85 * speedRatio;
+    rForeArm = -0.65 - Math.max(0, -Math.sin(phase)) * 0.4;
+  } else {
+    // 대기 호흡 모션
+    const breath = Math.sin(t * 3.5);
+    hipY = -24 + breath * 1.2;
+    torsoAngle = 0.04 + breath * 0.03;
+    headAngle = -0.04 - breath * 0.03;
+    lThigh = -0.08; lShin = 0.12;
+    rThigh = 0.12;  rShin = 0.08;
+    lUpperArm = 0.15 + breath * 0.06; lForeArm = -0.25;
+    rUpperArm = -0.15 - breath * 0.06; rForeArm = -0.25;
+  }
+
+  ctx.save();
+  ctx.translate(cx, bottomY);
+  ctx.scale(player.facing, 1);
+
+  // [Root -> Hip (골반)]
+  ctx.translate(0, hipY);
+
+  // 1) 뒤쪽 팔 (Left Arm)
+  ctx.save();
+  ctx.translate(0, -16);
+  ctx.rotate(lUpperArm);
+  drawBoneSegment(11, 6, 5, '#0284c7');
+  ctx.translate(0, 11);
+  ctx.rotate(lForeArm);
+  drawBoneSegment(10, 5, 4, '#fed7aa');
+  ctx.restore();
+
+  // 2) 뒤쪽 다리 (Left Leg)
+  ctx.save();
+  ctx.rotate(lThigh);
+  drawBoneSegment(12, 8, 6, '#1e3a8a');
+  ctx.translate(0, 12);
+  ctx.rotate(lShin);
+  drawBoneSegment(11, 6, 5, '#172554');
+  // 신발
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(-3, 9, 10, 4);
+  ctx.restore();
+
+  // 3) 척추 & 몸통 (Torso)
+  ctx.save();
+  ctx.rotate(torsoAngle);
+  ctx.translate(0, -18);
+  drawBoneSegment(18, 13, 10, '#3b82f6');
+
+  // 4) 목 & 머리 (Head)
+  ctx.save();
+  ctx.rotate(headAngle);
+  // 머리
+  ctx.fillStyle = '#ffedd5';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(1, -10, 9.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 머플러 (스카프 끝단 흔들림)
+  const scarfWave = Math.sin(t * 12) * 3;
+  ctx.fillStyle = '#f43f5e';
+  ctx.fillRect(-9, -3, 19, 4);
+  ctx.beginPath();
+  ctx.moveTo(-8, -1);
+  ctx.lineTo(-18 - speedRatio * 6, 2 + scarfWave);
+  ctx.lineTo(-16 - speedRatio * 6, 7 + scarfWave);
+  ctx.lineTo(-7, 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // 눈
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(5, -10, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+
+  // 5) 앞쪽 다리 (Right Leg)
+  ctx.save();
+  ctx.rotate(rThigh);
+  drawBoneSegment(12, 8, 6, '#2563eb');
+  ctx.translate(0, 12);
+  ctx.rotate(rShin);
+  drawBoneSegment(11, 6, 5, '#1d4ed8');
+  // 신발
+  ctx.fillStyle = '#f87171';
+  ctx.fillRect(-3, 9, 10, 4);
+  ctx.restore();
+
+  // 6) 앞쪽 팔 (Right Arm)
+  ctx.save();
+  ctx.rotate(torsoAngle);
+  ctx.translate(0, -16);
+  ctx.rotate(rUpperArm);
+  drawBoneSegment(11, 6, 5, '#38bdf8');
+  ctx.translate(0, 11);
+  ctx.rotate(rForeArm);
+  drawBoneSegment(10, 5, 4, '#ffedd5');
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ==========================================
+// WORLD & HUD RENDERING
+// ==========================================
+function drawWorld() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 배경 격자
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  // 플랫폼
+  for (const p of platforms) {
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+    ctx.fill();
+
+    ctx.fillStyle = '#10b981';
+    ctx.beginPath();
+    ctx.roundRect(p.x, p.y, p.w, 5, [6, 6, 0, 0]);
+    ctx.fill();
+  }
+
+  // 코인
+  for (const c of coins) {
+    if (!c.collected) {
+      const floatY = Math.sin(player.animTime * 5 + c.x) * 3;
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(c.x, c.y + floatY, c.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  // 그림자
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(player.x + player.w / 2, player.y + player.h, 16, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 선택된 애니메이션 방식에 따라 플레이어 렌더링
+  if (currentMode === 'sprite') {
+    drawPlayerSprite();
+  } else if (currentMode === 'tween') {
+    drawPlayerTween();
+  } else if (currentMode === 'spine') {
+    drawPlayerSpine();
+  }
+
+  // Sprite 모드일 때 좌상단에 생성된 스프라이트 시트 미리보기 표시
+  if (currentMode === 'sprite') {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+    ctx.fillRect(14, 14, 180, 108);
+    ctx.strokeStyle = '#475569';
+    ctx.strokeRect(14, 14, 180, 108);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px sans-serif';
+    ctx.fillText('Active Sprite Sheet (Idle / Run / Jump)', 20, 27);
+    ctx.drawImage(spriteSheet, 20, 32, 168, 84);
+  }
+}
+
+// ==========================================
+// MAIN LOOP
+// ==========================================
+let lastTime = performance.now();
+let frames = 0;
+let fpsTimer = 0;
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  frames++;
+  fpsTimer += dt;
+  if (fpsTimer >= 0.5) {
+    document.getElementById('fpsCounter').textContent = Math.round(frames / fpsTimer) + ' FPS';
+    frames = 0;
+    fpsTimer = 0;
+  }
+
+  updatePlayer(dt);
+  drawWorld();
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
