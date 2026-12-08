@@ -1,0 +1,15 @@
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.GeneratedMSBuildEditorConfig.editorconfig
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.AssemblyInfoInputs.cache
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.AssemblyInfo.cs
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.csproj.CoreCompileInputs.cache
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.sourcelink.json
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\bin\Debug\net9.0\ConsoleDanmaku.exe
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\bin\Debug\net9.0\ConsoleDanmaku.deps.json
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\bin\Debug\net9.0\ConsoleDanmaku.runtimeconfig.json
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\bin\Debug\net9.0\ConsoleDanmaku.dll
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\bin\Debug\net9.0\ConsoleDanmaku.pdb
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.dll
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\refint\ConsoleDanmaku.dll
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.pdb
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ConsoleDanmaku.genruntimeconfig.cache
+C:\CSH\CsharpLearn\새 폴더\ConsoleDanmaku\obj\Debug\net9.0\ref\ConsoleDanmaku.dll

@@ -1,0 +1,37 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\CSH\\CsharpLearn\\\uC0C8 \uD3F4\uB354\\ConsoleDanmaku\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{6FAFA0C4-2AFC-7041-FFEF-7E196C1D8453}|ConsoleDanmaku.csproj|c:\\csh\\csharplearn\\\uC0C8 \uD3F4\uB354\\consoledanmaku\\game\\spritelibrary.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{6FAFA0C4-2AFC-7041-FFEF-7E196C1D8453}|ConsoleDanmaku.csproj|solutionrelative:game\\spritelibrary.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 0,
+          "Children": [
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "SpriteLibrary.cs",
+              "DocumentMoniker": "C:\\CSH\\CsharpLearn\\\uC0C8 \uD3F4\uB354\\ConsoleDanmaku\\Game\\SpriteLibrary.cs",
+              "RelativeDocumentMoniker": "Game\\SpriteLibrary.cs",
+              "ToolTip": "C:\\CSH\\CsharpLearn\\\uC0C8 \uD3F4\uB354\\ConsoleDanmaku\\Game\\SpriteLibrary.cs",
+              "RelativeToolTip": "Game\\SpriteLibrary.cs",
+              "ViewState": "AgIAAFkAAAAAAAAAAAAQwAMAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-08T11:48:16.656Z",
+              "EditorCaption": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
