@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" font-family="'Segoe UI', 'Malgun Gothic', sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; rx: 8; ry: 8; }
+      .title { font-size: 18px; font-weight: bold; fill: #0f172a; }
+      .sub { font-size: 12px; fill: #475569; }
+      .code { font-family: 'Consolas', monospace; font-size: 12px; fill: #1e293b; }
+      .label { font-size: 13px; font-weight: bold; fill: #1e293b; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 1,1 L 9,5 L 1,9" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 1,1 L 9,5 L 1,9" fill="none" stroke="#dc2626" stroke-width="1.8"/>
+    </marker>
+  </defs>
+  <rect width="900" height="440" class="bg"/>
+
+  <text x="30" y="36" class="title">그림 5-1. AABB(Axis-Aligned Bounding Box) 충돌 판정 알고리즘</text>
+  <text x="30" y="56" class="sub">BoxCollider.Intersects() — X축 및 Y축 투영 구간 교차 검사</text>
+
+  <rect x="30" y="75" width="440" height="335" class="card"/>
+  <!-- Grid -->
+  <g stroke="#e2e8f0" stroke-width="1">
+    <line x1="80" y1="100" x2="80" y2="360"/><line x1="140" y1="100" x2="140" y2="360"/>
+    <line x1="200" y1="100" x2="200" y2="360"/><line x1="260" y1="100" x2="260" y2="360"/>
+    <line x1="320" y1="100" x2="320" y2="360"/><line x1="380" y1="100" x2="380" y2="360"/>
+    <line x1="60" y1="120" x2="430" y2="120"/><line x1="60" y1="180" x2="430" y2="180"/>
+    <line x1="60" y1="240" x2="430" y2="240"/><line x1="60" y1="300" x2="430" y2="300"/>
+  </g>
+  <!-- Box A (Player) -->
+  <rect x="110" y="140" width="150" height="120" fill="#dbeafe" fill-opacity="0.7" stroke="#2563eb" stroke-width="2.5"/>
+  <text x="120" y="162" class="label" fill="#1d4ed8">Box A (Player)</text>
+  <text x="120" y="180" class="code">(A.X, A.Y)</text>
+  <circle cx="110" cy="140" r="4" fill="#2563eb"/>
+
+  <!-- Box B (Bullet) -->
+  <rect x="210" y="200" width="140" height="110" fill="#fee2e2" fill-opacity="0.7" stroke="#dc2626" stroke-width="2.5"/>
+  <text x="220" y="222" class="label" fill="#b91c1c">Box B (Bullet)</text>
+  <text x="220" y="240" class="code">(B.X, B.Y)</text>
+  <circle cx="210" cy="200" r="4" fill="#dc2626"/>
+
+  <!-- Overlap Region -->
+  <rect x="210" y="200" width="50" height="60" fill="#a855f7" fill-opacity="0.45" stroke="#7e22ce" stroke-width="2" stroke-dasharray="4,3"/>
+  <text x="235" y="278" font-size="11" font-weight="bold" fill="#6b21a8" text-anchor="middle">충돌 교차 영역</text>
+
+  <!-- Projections -->
+  <line x1="110" y1="375" x2="260" y2="375" stroke="#2563eb" stroke-width="4"/>
+  <line x1="210" y1="385" x2="350" y2="385" stroke="#dc2626" stroke-width="4"/>
+  <text x="235" y="402" font-size="11" fill="#334155" text-anchor="middle">X축 투영 겹침 (A.X &lt; B.X+B.W &amp;&amp; A.X+A.W &gt; B.X)</text>
+
+  <!-- Right Panel: Logic & Complexity -->
+  <rect x="490" y="75" width="380" height="335" class="card"/>
+  <text x="510" y="108" class="label">판정 조건식 (4가지 부등식 동시 충족)</text>
+  <rect x="510" y="120" width="340" height="115" fill="#f1f5f9" rx="6"/>
+  <text x="522" y="144" class="code">1. A.X &lt; B.X + B.Width   (A좌 &lt; B우)</text>
+  <text x="522" y="166" class="code">2. A.X + A.Width &gt; B.X   (A우 &gt; B좌)</text>
+  <text x="522" y="188" class="code">3. A.Y &lt; B.Y + B.Height  (A상 &lt; B하)</text>
+  <text x="522" y="210" class="code">4. A.Y + A.Height &gt; B.Y  (A하 &gt; B상)</text>
+
+  <text x="510" y="262" class="label">알고리즘 특성 요약</text>
+  <text x="510" y="286" class="sub">• 시간 복잡도: 단일 검사 O(1) / 전체 O(N × M)</text>
+  <text x="510" y="308" class="sub">• 회전이 없는 격자(콘솔 셀) 환경에 최적화</text>
+  <text x="510" y="330" class="sub">• 동기화: SyncWithSprite()로 프레임 크기 반영</text>
+  <text x="510" y="352" class="sub">• 단순화: 원형 코어 대신 스프라이트 전체 사각형 사용</text>
+</svg>
